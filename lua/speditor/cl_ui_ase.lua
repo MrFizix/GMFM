@@ -1279,6 +1279,9 @@ function UI.BuildASE(body)
 				end
 			end
 		end
+		-- (fork) the Finger Poser for the whole model too: the hand is chosen in its panel (a selected
+		-- hand bone shows the panel of its hand above)
+		if gmodTools and scope == "all" and not cur.hand then GP.FingerPanel(controls, ent) end
 		if scope == "all" or boneGroup then
 			if gmodTools then GP.InflatorPanel(controls, ent) end
 			local groups = boneGroupsOf(ent)

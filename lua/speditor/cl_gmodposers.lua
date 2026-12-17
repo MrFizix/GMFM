@@ -24,6 +24,8 @@ SPeditor.GModPosers = SPeditor.GModPosers or {}
 local P  = SPeditor.GModPosers
 local C  = SPeditor.Client
 local L  = SPeditor.L
+local UI = SPeditor.UI
+local COL = UI.PAL
 
 ---------------------------------------------------------------------
 -- Texts of the fork (GMod's own phrases are used wherever the tool has one)
@@ -65,19 +67,74 @@ local MAXSTUDIOFLEXCTRL = 96
 ---------------------------------------------------------------------
 -- Building blocks
 ---------------------------------------------------------------------
--- The control panel of one tool: a DForm in GMod's default skin, as in the spawn menu
+-- The panels are GMod's own controls, but drawn in the editor's theme, as GM:FM's own sections
+-- (UI.Section / UI.Slider / UI.StyleButton): the theme's skin, palette and fonts. The colours are
+-- the palette's own Color objects, so a theme change repaints them.
+local function paintSection(self, w, h)
+	local hh = self:GetHeaderHeight()
+	surface.SetDrawColor(COL.ROW_B)
+	surface.DrawRect(0, 0, w, h)
+	surface.SetDrawColor(COL.HEADER)
+	surface.DrawRect(0, 0, w, hh)
+end
+
+-- a group inside a tool (the flex groups of the Face Poser): a thinner bar, no ground of its own
+local function paintGroup(self, w, h)
+	local hh = self:GetHeaderHeight()
+	surface.SetDrawColor(COL.ROW_A)
+	surface.DrawRect(0, 0, w, hh)
+	surface.SetDrawColor(COL.BORDER)
+	surface.DrawRect(0, hh - 1, w, 1)
+end
+
+local function themeHeader(form, font)
+	local hd = form.Header
+	if not IsValid(hd) then return end
+	hd:SetFont(font)
+	hd:SetTextColor(COL.TEXT)
+end
+
+-- Every label, button and field of a panel in the theme. Labels from :Help / :ControlHelp
+-- (gpHelp) are the dim text of hints.
+local function theme(p)
+	if not IsValid(p) then return end
+	local cls = p.ClassName
+	if cls == "DLabel" then
+		p:SetFont("SPeditor.Small")
+		p:SetTextColor(p.gpHelp and COL.DIM or COL.TEXT)
+	elseif cls == "DButton" and not p.gpOwnPaint and (p:GetText() or "") ~= "" then
+		-- the buttons with a text (not a slider's knob or a scroll bar's arrows, which have none)
+		UI.StyleButton(p)
+	elseif cls == "DComboBox" then
+		UI.StyleCombo(p)
+	elseif cls == "DTextEntry" then
+		-- a slider's number field has no ground of its own (as UI.Slider)
+		local parent = p:GetParent()
+		if IsValid(parent) and parent.ClassName == "DNumSlider" then p:SetTextColor(COL.TEXT) end
+	end
+	for _, c in ipairs(p:GetChildren()) do theme(c) end
+end
+P.Theme = theme
+
+-- The control panel of one tool: a DForm as in the spawn menu, in the editor's theme
 local function toolForm(parent, name)
 	local form = vgui.Create("DForm", parent)
-	form:SetSkin("Default")
 	form:Dock(TOP)
 	form:DockMargin(0, 0, 0, 2)
 	form:SetName(name)
-	-- the light ground the spawn menu puts under a tool's panel (its labels are dark): without it
-	-- they stood dark on the editor's dark column
-	form.GetBackgroundColor = function() return color_white end
-	function form:Paint(w, h)
-		derma.SkinHook("Paint", "CategoryList", self, w, h)
-		derma.SkinHook("Paint", "CollapsibleCategory", self, w, h)
+	form.Paint = paintSection
+	themeHeader(form, "SPeditor.Bold")
+	-- the hints of the tool: dim, as the editor's own
+	local help, controlHelp = form.Help, form.ControlHelp
+	form.Help = function(self, ...)
+		local l = help(self, ...)
+		if IsValid(l) then l.gpHelp = true end
+		return l
+	end
+	form.ControlHelp = function(self, ...)
+		local l = controlHelp(self, ...)
+		if IsValid(l) then l.gpHelp = true end
+		return l
 	end
 	return form
 end
@@ -317,11 +374,8 @@ function P.FacePanel(parent, ent, filterGroup)
 
 		local groupForm = vgui.Create("DForm", CPanel)
 		groupForm:SetLabel(string.NiceName(group))
-		groupForm.GetBackgroundColor = function() return color_white end
-		function groupForm:Paint(w, h)
-			derma.SkinHook("Paint", "CategoryList", self, w, h)
-			derma.SkinHook("Paint", "CollapsibleCategory", self, w, h)
-		end
+		groupForm.Paint = paintGroup
+		themeHeader(groupForm, "SPeditor.Small")
 		CPanel:AddItem(groupForm)
 
 		for _, item in SortedPairsByMemberValue(items, "id") do
@@ -390,6 +444,7 @@ function P.FacePanel(parent, ent, filterGroup)
 		CPanel:InvalidateChildren()
 	end
 
+	theme(CPanel)
 	return CPanel
 end
 
@@ -461,6 +516,7 @@ function P.EyePanel(parent, ent)
 
 	if not hasEyesAttachment(ent) then
 		CPanel:Help(L("gp_no_eyes"))
+		theme(CPanel)
 		return CPanel
 	end
 
@@ -479,6 +535,16 @@ function P.EyePanel(parent, ent)
 	local SliderBackground = vgui.Create("DPanel", CPanel)
 	SliderBackground:Dock(TOP)
 	SliderBackground:SetTall(225)
+	SliderBackground.Paint = function(_, w, h)
+		surface.SetDrawColor(COL.LIST_BG)
+		surface.DrawRect(0, 0, w, h)
+		-- the middle cross: where the eyes look straight ahead
+		surface.SetDrawColor(COL.ROW_A)
+		surface.DrawRect(math.floor(w / 2), 0, 1, h)
+		surface.DrawRect(0, math.floor(h / 2), w, 1)
+		surface.SetDrawColor(COL.BORDER)
+		surface.DrawOutlinedRect(0, 0, w, h, 1)
+	end
 	CPanel:AddItem(SliderBackground)
 
 	-- 2 axis slider for the eye position
@@ -491,12 +557,19 @@ function P.EyePanel(parent, ent)
 	pad.gpSync = false
 	pad:SetTrapInside(true)
 	-- Draw the 'button' different from the slider
-	pad.Knob.Paint = function(panel, w, h) derma.SkinHook("Paint", "Button", panel, w, h) end
+	pad.Knob.gpOwnPaint = true
+	pad.Knob.Paint = function(panel, w, h)
+		surface.SetDrawColor((panel:IsHovered() or pad:IsEditing()) and COL.ORANGE or COL.FILL_HOT)
+		surface.DrawRect(0, 0, w, h)
+		surface.SetDrawColor(COL.BORDER)
+		surface.DrawOutlinedRect(0, 0, w, h, 1)
+	end
 	function pad:Paint(w, h)
 		local knobX, knobY = self.Knob:GetPos()
 		local knobW, knobH = self.Knob:GetSize()
-		surface.SetDrawColor(0, 0, 0, 250)
+		surface.SetDrawColor(COL.ORANGE)
 		surface.DrawLine(knobX + knobW / 2, knobY + knobH / 2, w / 2, h / 2)
+		surface.SetDrawColor(COL.TEXT)
 		surface.DrawRect(w / 2 - 2, h / 2 - 2, 5, 5)
 	end
 	-- a drag of the knob, or its middle click (back to the centre), aims the eyes
@@ -554,6 +627,7 @@ function P.EyePanel(parent, ent)
 		C.EditEye(ent, st)
 	end
 
+	theme(CPanel)
 	return CPanel
 end
 
@@ -563,53 +637,122 @@ end
 local FINGER_DEFAULTS = {}
 for i = 0, 15 do FINGER_DEFAULTS["finger_" .. i] = "0 0" end
 
+-- The hand the panel shows when the whole model is selected (a hand of its own when a hand is)
+P.fingerSide = P.fingerSide or "R"
+
+-- Which hand: two buttons, as the hand the tool gun's click picks in GMod (right red, left green,
+-- as in the editor)
+local SIDE_COL = { R = COL.RED, L = COL.GREEN }
+local function handSwitch(form, hands, side, choose)
+	local row = vgui.Create("DPanel", form)
+	row:SetPaintBackground(false)
+	row:SetTall(UI.S(20))
+	for _, s in ipairs({ "R", "L" }) do
+		local b = vgui.Create("DButton", row)
+		b.gpOwnPaint = true
+		b:Dock(s == "R" and LEFT or FILL)
+		if s == "R" then b:DockMargin(0, 0, 2, 0) end
+		b:SetText("")
+		b:SetEnabled(hands[s] ~= nil)
+		b.PerformLayout = function(bb) if s == "R" then bb:SetWide(math.floor((row:GetWide() - 2) / 2)) end end
+		b.Paint = function(bb, w, h)
+			local on = side == s
+			surface.SetDrawColor(on and COL.SEL or (bb:IsHovered() and COL.HOVER or COL.CTRL))
+			surface.DrawRect(0, 0, w, h)
+			surface.SetDrawColor(on and SIDE_COL[s] or COL.BORDER)
+			surface.DrawOutlinedRect(0, 0, w, h, 1)
+			if on then surface.DrawRect(0, h - 2, w, 2) end
+			local col = hands[s] and COL.TEXT or COL.DIM
+			draw.SimpleText(L("fp_hand_" .. s), "SPeditor.Small", w / 2, h / 2, col, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+		end
+		b.DoClick = function() if hands[s] and side ~= s then choose(s) end end
+	end
+	row.PerformLayout = function(r) for _, c in ipairs(r:GetChildren()) do c:InvalidateLayout() end end
+	form:AddItem(row)
+end
+
+-- side: the hand of a selected hand bone; nil — the whole model (the hand chosen in the panel)
 function P.FingerPanel(parent, ent, side)
 	local F = SPeditor.Fingers
-	local hand = F and IsValid(ent) and F.Hands(ent)[side]
-	if not hand then return end
-	local CPanel = toolForm(parent, "#tool.finger.name")
-	CPanel:Help("#tool.finger.desc")
+	local hands = F and IsValid(ent) and F.Hands(ent) or {}
+	if not (hands.R or hands.L) then return end
+	local fixed = side and hands[side] and side or nil
 
-	-- presets: the files of Sandbox's Finger Poser ("finger_N" = "x y", the 15 joints of one hand)
-	presetRow(CPanel, "finger", FINGER_DEFAULTS, function(values)
-		if not IsValid(ent) then return end
-		local list = {}
-		for _, jt in ipairs(F.Joints(hand)) do
-			local v = values["finger_" .. ((jt.i - 1) * 3 + jt.j - 1)]
-			local x, y = 0, 0
-			if isstring(v) then
-				local a, b = string.match(v, "^%s*(%S+)%s+(%S+)")
-				x, y = tonumber(a) or 0, tonumber(b) or 0
-			end
-			list[#list + 1] = { jt.b, jt.map, x, y, true }
+	-- a box that keeps its place in the column while the panel is rebuilt for the other hand
+	local box = vgui.Create("Panel", parent)
+	box:Dock(TOP)
+	box:DockMargin(0, 0, 0, 2)
+	box.Think = function(bx)
+		local f = bx.form
+		local h = IsValid(f) and f:GetTall() or 0
+		if bx:GetTall() ~= h then
+			bx:SetTall(h)
+			bx:InvalidateParent()
 		end
-		F.Set(ent, list, true)
-	end, function()
-		local out = table.Copy(FINGER_DEFAULTS)
-		if IsValid(ent) then
+	end
+
+	local build
+	build = function(s)
+		if IsValid(box.form) then box.form:Remove() end
+		local hand = hands[s]
+		local CPanel = toolForm(box, "#tool.finger.name")
+		CPanel:DockMargin(0, 0, 0, 0)
+		box.form = CPanel
+		CPanel:Help("#tool.finger.desc")
+
+		-- which hand (only the whole model: a selected hand bone is its hand)
+		if not fixed then
+			handSwitch(CPanel, hands, s, function(ns)
+				P.fingerSide = ns
+				build(ns)
+			end)
+		end
+
+		-- presets: the files of Sandbox's Finger Poser ("finger_N" = "x y", the 15 joints of one hand)
+		presetRow(CPanel, "finger", FINGER_DEFAULTS, function(values)
+			if not IsValid(ent) then return end
+			local list = {}
 			for _, jt in ipairs(F.Joints(hand)) do
-				local x, y = F.Get(ent, jt.b, jt.map)
-				out["finger_" .. ((jt.i - 1) * 3 + jt.j - 1)] = string.format("%.1f %.1f", x or 0, y or 0)
+				local v = values["finger_" .. ((jt.i - 1) * 3 + jt.j - 1)]
+				local x, y = 0, 0
+				if isstring(v) then
+					local a, b = string.match(v, "^%s*(%S+)%s+(%S+)")
+					x, y = tonumber(a) or 0, tonumber(b) or 0
+				end
+				list[#list + 1] = { jt.b, jt.map, x, y, true }
 			end
-		end
-		return out
-	end)
+			F.Set(ent, list, true)
+		end, function()
+			local out = table.Copy(FINGER_DEFAULTS)
+			if IsValid(ent) then
+				for _, jt in ipairs(F.Joints(hand)) do
+					local x, y = F.Get(ent, jt.b, jt.map)
+					out["finger_" .. ((jt.i - 1) * 3 + jt.j - 1)] = string.format("%.1f %.1f", x or 0, y or 0)
+				end
+			end
+			return out
+		end)
 
-	CPanel:Help(side == "R" and "#tool.finger.righthand" or "#tool.finger.lefthand")
+		CPanel:Help(s == "R" and "#tool.finger.righthand" or "#tool.finger.lefthand")
 
-	local fp = vgui.Create("SPeditorFingerPoser", CPanel)
-	fp:Setup(ent, hand, 300)
-	CPanel:AddItem(fp)
+		local fp = vgui.Create("SPeditorFingerPoser", CPanel)
+		fp:Setup(ent, hand, UI.S(300))
+		CPanel:AddItem(fp)
 
-	CPanel:CheckBox("#tool.finger.restrict_axis", "gmfm_finger_restrict")
+		CPanel:CheckBox("#tool.finger.restrict_axis", "gmfm_finger_restrict")
 
-	-- GM:FM's curl of the whole hand (not in GMod's tool, kept: one slider bends the four fingers)
-	local curl = CPanel:NumSlider(L("fp_curl"), nil, -0.5, 1, 2)
-	curl:SetDefaultValue(0)
-	liveSlider(curl, function() return IsValid(ent) and F.Curl(ent, hand) or nil end,
-		function(v) if IsValid(ent) then F.SetCurl(ent, hand, v, false) end end)
+		-- GM:FM's curl of the whole hand (not in GMod's tool, kept: one slider bends the four fingers)
+		local curl = CPanel:NumSlider(L("fp_curl"), nil, -0.5, 1, 2)
+		curl:SetDefaultValue(0)
+		liveSlider(curl, function() return IsValid(ent) and F.Curl(ent, hand) or nil end,
+			function(v) if IsValid(ent) then F.SetCurl(ent, hand, v, false) end end)
 
-	return CPanel
+		theme(CPanel)
+		return CPanel
+	end
+
+	local s = fixed or (hands[P.fingerSide] and P.fingerSide) or (hands.R and "R" or "L")
+	return build(s)
 end
 
 ---------------------------------------------------------------------
@@ -768,6 +911,7 @@ function P.InflatorPanel(parent, ent)
 	end
 	use.DoClick = function() P.ToggleInflator() end
 	CPanel:Button("#tool.inflator.reload").DoClick = function() resetScales(ent) end
+	theme(CPanel)
 	return CPanel
 end
 

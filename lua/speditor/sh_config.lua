@@ -155,7 +155,7 @@ SPeditor.EffectSources = { pcf = true, tool = true, lua = true, cloak = true }
 -- the ripple, and the "file" holds the colour and whether objects attached to it vanish too:
 -- "R G B W" (W = 1 / 0).
 SPeditor.CloakStyles = { spy = true, flicker = true, glow = true }
-SPeditor.CloakDefault = "255 90 70 1"
+SPeditor.CloakDefault = "255 127 102 1"
 function SPeditor.CleanCloakFile(s)
 	if type(s) ~= "string" then return SPeditor.CloakDefault end
 	local r, g, b, w = string.match(s, "^(%d+) (%d+) (%d+) ([01])$")

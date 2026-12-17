@@ -11,15 +11,18 @@ of such an effect. What the effect keeps:
                   (a weapon in the hand, worn clothes) vanish with it;
   FxTime          how invisible it is, 0 (seen) … 1 (gone) — keyed on the timeline like the
                   moment of any effect: "Vanish / Appear / Flicker from this frame" put the keys;
-  FxScale         the strength of the ripple.
+  FxScale         how strongly the scene behind is bent ($refractamount = 0.1 × it).
 
-How it is drawn: while the object is at all invisible it is not drawn by the engine (NoDraw on
-the client, as the editor hides objects), and here, after the translucent things of every view
-(the viewports, the camera preview, the render), it is drawn in layers: the scene behind it
-seen through it, bent by a moving ripple and tinted (a Refract material on its shape), then
-the object itself fading out, then for "glow" a coloured shimmer. In the editor an invisible
-object that is selected (or whose effect is) stays faintly seen, so it can be found and posed;
-the render always shows the real thing.
+How it is drawn: the engine's own model shader (VertexLitGeneric) has the spy cloak of Team
+Fortress 2 built in ($cloakpassenabled, $cloakfactor, $cloakcolortint, $refractamount): over the
+model it draws the scene behind it, bent by the model's normals and tinted, creeping in from the
+edges as the factor grows, until at 1 nothing is left. While the object is at all invisible it is
+not drawn by the engine (NoDraw on the client, as the editor hides objects); here, after the
+translucent things of every view (the viewports, the camera preview, the render), it is drawn
+with copies of its materials that have that pass on (copies of its own: the values are the
+object's, and the game's materials stay untouched). For "glow" a coloured shimmer comes on top.
+In the editor an invisible object that is selected (or whose effect is) stays faintly seen, so
+it can be found and posed; the render always shows the real thing.
 
   SPeditor.Cloak.Spawn(style)          a new effect on the selected object
   SPeditor.Cloak.Controls(panel, ent, ctrl)   the ASE controls (cl_ui_ase.lua)
@@ -39,9 +42,9 @@ addStrings("en", {
 	cloak_hint = "A double click puts the invisibility on the selected object. Its colour, the object and when it vanishes are set in the Animation Set Editor.",
 	cloak_name = "Invisibility",
 	cloak_title = "Spy invisibility",
-	cloak_style_spy = "Ripple (as a spy)",
-	cloak_style_flicker = "Ripple with flicker",
-	cloak_style_glow = "Fade with a glow",
+	cloak_style_spy = "Spy cloak",
+	cloak_style_flicker = "Cloak with flicker",
+	cloak_style_glow = "Cloak with a glow",
 	cloak_style = "Style",
 	cloak_object = "Object",
 	cloak_target = "Object: %s",
@@ -54,8 +57,8 @@ addStrings("en", {
 	cloak_color_other = "Another colour…",
 	cloak_amount = "Invisibility",
 	cloak_tip_amount = "0 — seen, 1 — gone. Keyed on the timeline like the moment of an effect",
-	cloak_strength = "Ripple",
-	cloak_tip_strength = "How strongly the air bends through the object while it vanishes",
+	cloak_strength = "Refraction",
+	cloak_tip_strength = "How strongly the scene behind is bent through the object (1 — as the spy's)",
 	cloak_secs = "Transition, s",
 	cloak_tip_secs = "How long vanishing and appearing take (for the buttons below)",
 	cloak_keys = "Keys from the playhead",
@@ -76,9 +79,9 @@ addStrings("ru", {
 	cloak_hint = "Двойной щелчок ставит невидимость на выделенный объект. Цвет, объект и когда он исчезает — в редакторе набора анимаций.",
 	cloak_name = "Невидимость",
 	cloak_title = "Невидимость шпиона",
-	cloak_style_spy = "Рябь (как у шпиона)",
-	cloak_style_flicker = "Рябь с мерцанием",
-	cloak_style_glow = "Растворение со свечением",
+	cloak_style_spy = "Маскировка шпиона",
+	cloak_style_flicker = "Маскировка с мерцанием",
+	cloak_style_glow = "Маскировка со свечением",
 	cloak_style = "Стиль",
 	cloak_object = "Объект",
 	cloak_target = "Объект: %s",
@@ -91,8 +94,8 @@ addStrings("ru", {
 	cloak_color_other = "Другой цвет…",
 	cloak_amount = "Невидимость",
 	cloak_tip_amount = "0 — виден, 1 — исчез. Ставится ключами на таймлайне, как момент эффекта",
-	cloak_strength = "Рябь",
-	cloak_tip_strength = "Насколько сильно воздух искажается сквозь объект, пока он исчезает",
+	cloak_strength = "Преломление",
+	cloak_tip_strength = "Насколько сильно сквозь объект искажается то, что за ним (1 — как у шпиона)",
 	cloak_secs = "Переход, с",
 	cloak_tip_secs = "Сколько длится исчезновение и появление (для кнопок ниже)",
 	cloak_keys = "Ключи от текущего кадра",
@@ -111,10 +114,11 @@ addStrings("ru", {
 
 local STYLES = { "spy", "flicker", "glow" }
 local SWATCHES = {
-	{ "red", 255, 90, 70 }, { "blue", 80, 150, 255 }, { "green", 90, 230, 120 },
-	{ "yellow", 255, 210, 80 }, { "violet", 190, 110, 255 }, { "white", 255, 255, 255 },
+	{ "red", 255, 127, 102 }, { "blue", 102, 127, 255 }, { "white", 255, 255, 255 },
+	{ "green", 120, 255, 140 }, { "yellow", 255, 230, 110 }, { "violet", 200, 130, 255 },
 }
-local GHOST = 0.8          -- in the editor a selected invisible object stays this little seen
+local GHOST = 0.75         -- in the editor a selected invisible object stays this little seen
+local EYES_OUT = 0.5       -- past this, slots the cloak cannot cover (eyes, teeth) are left out
 
 local cvSecs = CreateClientConVar("gmfm_cloak_secs", "1", true, false,
 	"GM:FM: how long a spy's invisibility takes to vanish or appear (the buttons that key it), seconds", 0.05, 10)
@@ -264,13 +268,6 @@ end)
 ---------------------------------------------------------------------
 -- Drawing
 ---------------------------------------------------------------------
-local matRefract = CreateMaterial("gmfm_cloak_refract", "Refract", {
-	["$normalmap"] = "models/shadertest/shieldnoise0_normal",
-	["$refractamount"] = "0.05",
-	["$refracttint"] = "[1 1 1]",
-	["$model"] = "1",
-	["Proxies"] = { ["TextureScroll"] = { ["texturescrollvar"] = "$bumptransform", ["texturescrollrate"] = "0.25", ["texturescrollangle"] = "60" } },
-})
 local matGlow = CreateMaterial("gmfm_cloak_glow", "UnlitGeneric", {
 	["$basetexture"] = "models/shadertest/shieldnoise0_normal",
 	["$additive"] = "1",
@@ -295,30 +292,150 @@ local function clock()
 	return RealTime()
 end
 
--- the object drawn its own way (the editor's tints and fullbright, cl_scene.lua / cl_render.lua)
-local function drawOwn(d)
-	local ro = d.RenderOverride
-	if ro then ro(d, STUDIO_RENDER or 1) else d:DrawModel() end
-end
-
--- The eyes and teeth of a character ignore the fading (their shaders draw solid): past the middle
--- of the transition they are left out, or they hung in the air in a face that is gone.
+-- The cloak pass of the engine's model shader on copies of an object's materials.
 local matNoDraw = CreateMaterial("gmfm_cloak_nodraw", "UnlitGeneric", { ["$no_draw"] = "1" })
-local function eyeSlots(d)
-	local key = (d:GetModel() or "") .. "|" .. (d:GetMaterial() or "")
-	if d.SPCloakEyesKey == key then return d.SPCloakEyes end
-	local out = {}
-	for i, name in ipairs(d:GetMaterials() or {}) do
-		local sub = d:GetSubMaterial(i - 1)
-		if sub and sub ~= "" then name = sub end
-		local sh = string.lower(Material(name):GetShader() or "")
-		if string.find(sh, "eye", 1, true) or string.find(sh, "teeth", 1, true) then out[#out + 1] = i - 1 end
-	end
-	d.SPCloakEyesKey, d.SPCloakEyes = key, out
-	return out
+local copies = {}          -- [object id | source material] = IMaterial (false: none can be made)
+local nCopies = 0
+local MAX_COPIES = 1024
+local nextId = 0
+
+-- the shaders that have the cloak pass: the models' and the eyes of Team Fortress 2
+local function cloakShader(shader)
+	shader = string.lower(shader or "")
+	if string.find(shader, "vertexlitgeneric", 1, true) then return "VertexLitGeneric" end
+	if string.find(shader, "eyerefract", 1, true) then return "EyeRefract" end
 end
 
-local white = Vector(1, 1, 1)
+-- Team Fortress 2 materials drive their cloak with proxies that the game has built in (spy_invis
+-- sets $cloakfactor from the entity on every draw, so the object would never vanish): the copy
+-- keeps every proxy but those
+local function dropCloakProxies(kv)
+	for pk, list in pairs(kv) do
+		if isstring(pk) and string.lower(pk) == "proxies" and istable(list) then
+			for name, p in pairs(list) do
+				local res = istable(p) and (p.resultvar or p.resultVar)
+				if (isstring(name) and string.find(string.lower(name), "invis", 1, true))
+					or (isstring(res) and string.sub(string.lower(res), 1, 6) == "$cloak") then
+					list[name] = nil
+				end
+			end
+		end
+	end
+end
+
+-- a material file's KeyValues (patch materials followed), as cl_scene.lua reads them for tints:
+-- the copy keeps the proxies of the file (the player colour, animated textures)
+local function readVMT(path, depth)
+	local raw = file.Read("materials/" .. path .. ".vmt", "GAME")
+	if not raw then return nil end
+	local shader = string.match(raw, "^%s*\"?([%w_]+)\"?")
+	local kv = util.KeyValuesToTable(raw)
+	if not shader or not istable(kv) then return nil end
+	if string.lower(shader) == "patch" and (depth or 0) < 3 then
+		local inc = kv.include
+		if not isstring(inc) then return nil end
+		inc = string.gsub(string.gsub(string.lower(inc), "^materials/", ""), "%.vmt$", "")
+		local bshader, bkv = readVMT(inc, (depth or 0) + 1)
+		if not bshader then return nil end
+		for _, part in ipairs({ kv.insert, kv.replace }) do
+			if istable(part) then for k, v in pairs(part) do bkv[k] = v end end
+		end
+		return bshader, bkv
+	end
+	kv.include, kv.insert, kv.replace = nil, nil, nil
+	return shader, kv
+end
+
+-- a material made in Lua (the editor's slot colours) has no file: its live values
+local FLAGBITS = { ["$selfillum"] = 64, ["$additive"] = 128, ["$alphatest"] = 256, ["$nocull"] = 8192,
+	["$translucent"] = 2097152, ["$halflambert"] = 134217728, ["$vertexcolor"] = 16, ["$vertexalpha"] = 32 }
+local function liveValues(m)
+	local kv = {}
+	for k, v in pairs(m:GetKeyValues() or {}) do
+		if string.sub(string.lower(k), 1, 6) ~= "$flags" then
+			if type(v) == "ITexture" then
+				if not v:IsError() then kv[k] = v:GetName() end
+			elseif isvector(v) then
+				kv[k] = string.format("[%g %g %g]", v.x, v.y, v.z)
+			elseif isnumber(v) or isstring(v) then
+				kv[k] = tostring(v)
+			end
+		end
+	end
+	local flags = m:GetInt("$flags") or 0
+	for k, b in pairs(FLAGBITS) do if bit.band(flags, b) ~= 0 then kv[k] = "1" end end
+	return kv
+end
+
+local function cloakCopy(src, key)
+	local c = copies[key]
+	if c ~= nil then return c or nil end
+	local shader = cloakShader(src:GetShader())
+	if nCopies >= MAX_COPIES or not shader then
+		copies[key] = false
+		return nil
+	end
+	copies[key] = false
+	local name = string.lower(string.gsub(src:GetName() or "", "\\", "/"))
+	local fshader, kv = readVMT(name)
+	if cloakShader(fshader) ~= shader then kv = liveValues(src) end
+	for k in pairs(kv) do
+		if isstring(k) and string.sub(string.lower(k), 1, 6) == "$cloak" then kv[k] = nil end
+	end
+	dropCloakProxies(kv)
+	kv["$cloakpassenabled"] = "1"
+	kv["$cloakfactor"] = "0"
+	if shader == "VertexLitGeneric" then kv["$model"] = "1" end
+	local ok, mat = pcall(CreateMaterial, "gmfm_cloak_" .. util.CRC(key) .. "_" .. nCopies, shader, kv)
+	if not ok or not mat or mat:IsError() then return nil end
+	-- a shader of this game without the cloak pass would draw the part as it is: hidden instead
+	local params = mat:GetKeyValues() or {}
+	if params["$cloakfactor"] == nil then return nil end
+	copies[key] = mat
+	nCopies = nCopies + 1
+	return mat
+end
+
+-- the material on a slot (0-based): the editor's slot colour, a sub-material, the whole-model
+-- material, the model's own
+local function slotSource(d, idx, names, whole)
+	local t = d.SPTintMats and d.SPTintMats[idx]
+	if t then return t end
+	local sub = idx < 32 and d:GetSubMaterial(idx) or ""
+	if sub and sub ~= "" then return Material(sub) end
+	if whole ~= "" then return Material(whole) end
+	local n = names[idx + 1]
+	return n and Material(n) or nil
+end
+
+-- one object with the cloak at factor f
+local function drawCloaked(d, f, tint, refract)
+	if not d.SPCloakId then
+		nextId = nextId + 1
+		d.SPCloakId = nextId
+	end
+	local names = d:GetMaterials() or {}
+	local whole = d:GetMaterial() or ""
+	for i = 1, #names do
+		local idx = i - 1
+		local src = slotSource(d, idx, names, whole)
+		local m = src and not src:IsError() and cloakCopy(src, d.SPCloakId .. "|" .. src:GetName()) or nil
+		if m then
+			m:SetFloat("$cloakfactor", f)
+			m:SetVector("$cloakcolortint", tint)
+			m:SetFloat("$refractamount", refract)
+			render.MaterialOverrideByIndex(idx, m)
+		elseif f > EYES_OUT then
+			-- eyes, teeth, unlit parts: the cloak cannot cover them, they go once it has
+			render.MaterialOverrideByIndex(idx, matNoDraw)
+		elseif src and d.SPTintMats and d.SPTintMats[idx] then
+			render.MaterialOverrideByIndex(idx, src)
+		end
+	end
+	d:DrawModel()
+	render.MaterialOverrideByIndex()
+end
+
 local function drawOne(st, editorView)
 	local a = st.a
 	if editorView and (C.selected == st.fx or C.selected == st.target or (C.IsMulti and C.IsMulti(st.target))) then
@@ -329,44 +446,19 @@ local function drawOne(st, editorView)
 		-- an invisible object shows itself in short bursts, as when the spy is bumped
 		local n = vnoise(clock() * 7 + st.fx:EntIndex() * 13.7)
 		burst = math.max(n - 0.7, 0) / 0.3
-		a = a * (1 - 0.6 * burst)
+		a = a * (1 - 0.5 * burst)
 	end
-	local s = 4 * a * (1 - a)                -- the middle of the transition
-	if st.style == "flicker" then s = math.max(s, 0.35 * a * burst) end
-	local glow = st.style == "glow"
-	-- (at 1 nothing is left: the ripple dies out with the object)
-	local refract = st.strength * (glow and 0.4 or 1) * (0.012 * (1 - a) + 0.16 * s)
-	local vis = (1 - a) ^ 1.3
 	local list = st.list
-	if refract <= 0.002 and vis <= 0.004 and s <= 0.01 and burst <= 0 then return end
-
-	-- 1: the scene behind the object, seen through it: bent by a moving ripple and tinted
-	if refract > 0.002 then
-		render.UpdateRefractTexture()
-		local k = math.min(0.5 * s + 0.15 * burst, 1)
-		matRefract:SetFloat("$refractamount", refract)
-		matRefract:SetVector("$refracttint", white + (st.col - white) * k)
-		render.MaterialOverride(matRefract)
-		for _, d in ipairs(list) do if IsValid(d) then d:DrawModel() end end
-		render.MaterialOverride()
-	end
-	-- 2: the object itself, fading out
-	if vis > 0.004 then
-		render.SetBlend(vis)
+	-- 1: the cloak (at 1 the shader draws nothing at all)
+	if a < 0.999 then
+		local refract = 0.1 * st.strength
 		for _, d in ipairs(list) do
-			if IsValid(d) then
-				if a > 0.45 then
-					for _, idx in ipairs(eyeSlots(d)) do render.MaterialOverrideByIndex(idx, matNoDraw) end
-				end
-				drawOwn(d)
-				render.MaterialOverrideByIndex()
-			end
+			if IsValid(d) then drawCloaked(d, a, st.col, refract) end
 		end
-		render.SetBlend(1)
 	end
-	-- 3: a coloured shimmer on it: a light sheen of the colour while it vanishes (over a dark
-	-- background the tint of the ripple alone reads as darker, not as the colour), strong for glow
-	local g = glow and 0.35 * s or (0.12 * s + 0.3 * burst)
+	-- 2: for "glow" a coloured shimmer while it vanishes
+	local s = 4 * a * (1 - a)
+	local g = st.style == "glow" and 0.3 * s or 0
 	if g > 0.004 then
 		render.SetColorModulation(st.col.x, st.col.y, st.col.z)
 		render.SetBlend(g)
@@ -383,11 +475,17 @@ SPeditor.Hook("PostDrawTranslucentRenderables", "GMFM.Cloak", function(depth, sk
 	local R = SPeditor.Render
 	if R and R.DepthPassActive and R.DepthPassActive() then return end
 	local editorView = C.active and not C.hideUI and not C.exporting and C.vpPass ~= "export" and C.vpPass ~= "secondary"
+	-- what the cloak bends: the frame as it is now, without the invisible objects
+	if next(active) then
+		render.UpdateScreenEffectTexture()
+		render.UpdateRefractTexture()
+	end
 	for _, st in pairs(active) do
 		if st.list and #st.list > 0 then
 			local ok, err = pcall(drawOne, st, editorView)
 			if not ok then
 				render.MaterialOverride()
+				render.MaterialOverrideByIndex()
 				render.SetBlend(1)
 				render.SetColorModulation(1, 1, 1)
 				ErrorNoHalt("[GM:FM] invisibility: " .. tostring(err) .. "\n")
@@ -506,14 +604,14 @@ function CL.KeyRun(fx, kind)
 end
 
 -- a new invisibility on the selected object (Effects window)
-CL.lastCol = CL.lastCol or Color(255, 90, 70)
+CL.lastCol = CL.lastCol or Color(255, 127, 102)
 function CL.Spawn(style)
 	if not SPeditor.CloakStyles[style] then style = "spy" end
 	local t = C.selected
 	if not IsValid(t) or C.IsAux(t) then t = nil end
 	local pos
 	if t then pos = t:WorldSpaceCenter() + Vector(0, 0, t:BoundingRadius() * 0.6 + 8) end
-	C.SendEffectSpawn({ src = "cloak", name = style, file = fileOf(CL.lastCol, true), time = 0.6, scale = 1, length = 0,
+	C.SendEffectSpawn({ src = "cloak", name = style, file = fileOf(CL.lastCol, true), time = 0.85, scale = 1, length = 0,
 		on = t and t:GetNW2Int("SPeditor_UID", 0) or nil }, pos)
 	if not t then SPeditor.Notify(L("cloak_spawn_pick"), 0) end
 end
