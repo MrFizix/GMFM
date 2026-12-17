@@ -7,6 +7,52 @@ Called SPeditor until b0.1.
 
 <br clear="left">
 
+## This fork: Garry's Mod's own Poser tools in the Animation Set Editor
+
+In this fork the control column of the Animation Set Editor shows the panels of Garry's Mod's own
+Poser tools instead of GM:FM's sliders for the eyes and the face:
+
+- **Face Poser** — the tool's presets (the same `settings/presets/face` files as Sandbox), the quick
+  faces, Flex Scale (−5…5), Randomize, the quick filter, and the flex groups with their own
+  Randomize / Clear;
+- **Eye Poser** — the 2D pad, Strabismus, eye size (`r_eyesize`), "Make eyes look at a specific
+  point" (a click in the viewport), "Make eyes look at you" and "Reset eye position";
+- **Finger Poser** — on a selected hand: the tool's presets (`settings/presets/finger`), the hand
+  picture with its joints and Restrict Axis (GM:FM's curl slider stays);
+- **Inflator** — a click (or a held click) on a body part in the viewport makes it bigger,
+  Shift + click smaller, as the tool gun's left / right click; and resetting every scale;
+- **the points of an effect** — an effect with a Length (a tracer, a beam) shows its two points in
+  the viewport: 1 where it starts, 2 where it goes. Drag one with the mouse and only it moves —
+  the other stays, the turn and the Length follow (the gizmo still moves both). Or put a point
+  where you click, as with the tool gun: "Put point 1 / point 2 with a click" in the effect's
+  controls (`lua/speditor/cl_fxpoints.lua`);
+- **adding a scene to the current one** — Scene page → **Add to current** (or a right click on a
+  scene in the list). Loading replaces the scene; this keeps it and adds the objects of the other
+  one where they were saved, with their attachments and their animation: keys, procedural motion,
+  sounds, bookmarks, tracks and map movers. When the two scenes have different frame rates, the
+  added keys are moved to the current one, and the timeline grows if the added scene is longer.
+  The camera cuts, the FX clips of the timeline, the frame rate, the work camera and the
+  environment stay the current scene's (cuts and FX clips come from the added scene only when the
+  current one has none). The added objects come selected, to be moved together; the whole merge is
+  one undo step (`lua/speditor/cl_scenemerge.lua`; the server part is in `sv_persistence.lua` and
+  `saeditor/sv_saeditor.lua`);
+- **a spy's invisibility** — Effects → **Spy invisibility**: an effect that makes an object vanish
+  in a ripple, as the cloak of a spy. Select the object first (or choose it later with
+  "Choose the object with a click…"); its worn clothes vanish with it, and with "With the objects
+  attached to it" also the props attached to it. Three styles: Ripple (as a spy), Ripple with
+  flicker, Fade with a glow; the colour of the ripple from the swatches or "Another colour…".
+  **Invisibility** (0…1) is how far it is gone — key it as any slider, or with the buttons
+  "Vanish / Appear / Flicker from this frame", which put the keys from the playhead for the
+  **Transition** time. **Ripple** sets how strongly the background is bent. It shows in the
+  viewports and on the render; in the editor a selected invisible object stays faintly visible, so
+  it can be found. Saved with the scene (`lua/speditor/cl_cloak.lua`).
+
+Every change goes through the editor as before: one undo step, and with auto key on, a key on the
+timeline. The texts are GMod's own (`#tool.faceposer.*`, …), so they are in the game's language.
+The SFM sliders come back by unticking **⚙ (the ASE gear) → GMod tools instead of sliders**, or
+with the console variable `gmfm_gmod_posers 0` (1 — the GMod tools, the default). The code is in
+`lua/speditor/cl_gmodposers.lua`.
+
 ## About GM:FM
 
 *The whole source code of GM:FM is open under the MIT license. Fork it, or dig into it if you

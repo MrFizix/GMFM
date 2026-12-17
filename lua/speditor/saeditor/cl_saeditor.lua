@@ -1054,7 +1054,7 @@ end
 
 COMP:Hook("SPeditor_HistoryPushed", function(label)
 	if SA.playing or SA.rendering then return end
-	if string.sub(label, 1, 3) == "sa " or label == "spawn" or label == "delete" then return end
+	if string.sub(label, 1, 3) == "sa " or label == "spawn" or label == "delete" or label == "merge scene" then return end
 	if CAMERA_EDITS[label] and IsValid(C.lastCameraEdit) then pendingCams[C.lastCameraEdit] = true end
 	-- without Auto key only the cameras that record their own moves are keyed (C.CameraRecords)
 	if not SA.autokey then
@@ -1142,7 +1142,7 @@ end, "autokey")
 local warned, warnedAt = 0, 0
 COMP:Hook("SPeditor_HistoryPushed", function(label)
 	if SA.autokey or SA.playing or SA.rendering or warned >= 3 or RealTime() - warnedAt < 90 then return end
-	if string.sub(label, 1, 3) == "sa " or label == "spawn" or label == "delete" then return end
+	if string.sub(label, 1, 3) == "sa " or label == "spawn" or label == "delete" or label == "merge scene" then return end
 	local frame = math.floor(SA.frame + 0.5)
 	for _, e in ipairs(C.SelectionList()) do
 		local uid = SA.UID(e)

@@ -386,8 +386,9 @@ S.Receive("SceneSave", function(ply)
 	S.SendSceneList(ply)
 end)
 
-S.Receive("SceneLoad", function(ply)
-	local name = SPeditor.SafeName(net.ReadString())
+-- Load a saved scene. (fork) merge = true: its objects are added to the current ones instead of
+-- replacing them, and its animation joins the current one (SAeditor's merge, sv_saeditor.lua)
+local function loadScene(ply, name, merge)
 	local path = scenePath(ply, name)
 	local raw
 	if name ~= "" and file.Exists(path, "DATA") then
@@ -403,7 +404,7 @@ S.Receive("SceneLoad", function(ply)
 		S.Notice(ply, "#err_scene_damaged", 1)
 		return
 	end
-	S.CleanupPlayer(ply)
+	if not merge then S.CleanupPlayer(ply) end
 	local ok, bad = 0, 0
 	local spawned = {}
 	for i, it in ipairs(data.items) do
@@ -444,14 +445,39 @@ S.Receive("SceneLoad", function(ply)
 	end
 	local indexOf = {}
 	for i, ent in pairs(spawned) do indexOf[ent] = i end
-	SPeditor.Components.LoadScene(ply, data.mods, { ents = spawned, indexOf = indexOf })
-	net.Start(Net.SceneLoaded)
-	net.WriteString(type(data.meta) == "string" and data.meta or "")
-	net.Send(ply)
-	if bad > 0 then
-		S.Notice(ply, "#scene_loaded_skip|" .. ok .. "|" .. bad, 0)
+	local ctx = { ents = spawned, indexOf = indexOf, merge = merge or nil }
+	SPeditor.Components.LoadScene(ply, data.mods, ctx)
+	if merge then
+		-- the new objects, for the client's undo step and selection; ctx.mergeId — the animation's
+		-- record of what it had before the merge (sv_saeditor.lua)
+		local list = {}
+		for i = 1, #data.items do
+			local e = spawned[i]
+			if IsValid(e) and e.SPeditor_UID then list[#list + 1] = e end
+		end
+		net.Start(Net.SceneMerged)
+		net.WriteString(name)
+		net.WriteUInt(ctx.mergeId or 0, 16)
+		net.WriteUInt(#list, 16)
+		for _, e in ipairs(list) do
+			net.WriteUInt(e:EntIndex(), 16)
+			net.WriteUInt(e.SPeditor_UID, 32)
+		end
+		net.Send(ply)
+		if bad > 0 then
+			S.Notice(ply, "#scene_merged_skip|" .. name .. "|" .. ok .. "|" .. bad, 0)
+		else
+			S.Notice(ply, "#scene_merged|" .. name .. "|" .. ok, 2)
+		end
 	else
-		S.Notice(ply, "#scene_loaded|" .. ok, 2)
+		net.Start(Net.SceneLoaded)
+		net.WriteString(type(data.meta) == "string" and data.meta or "")
+		net.Send(ply)
+		if bad > 0 then
+			S.Notice(ply, "#scene_loaded_skip|" .. ok .. "|" .. bad, 0)
+		else
+			S.Notice(ply, "#scene_loaded|" .. ok, 2)
+		end
 	end
 	if type(data.map) == "string" and data.map ~= "" and data.map ~= game.GetMap() then
 		S.Notice(ply, "#scene_other_map|" .. data.map, 1)
@@ -460,6 +486,15 @@ S.Receive("SceneLoad", function(ply)
 		local list = table.concat(changed, ", ", 1, math.min(#changed, 4)) .. (#changed > 4 and ", …" or "")
 		S.Notice(ply, "#scene_model_changed|" .. #changed .. "|" .. list, 1)
 	end
+end
+
+S.Receive("SceneLoad", function(ply)
+	loadScene(ply, SPeditor.SafeName(net.ReadString()), false)
+end)
+
+-- (fork) Scene page → "Add to current scene"
+S.Receive("SceneMerge", function(ply)
+	loadScene(ply, SPeditor.SafeName(net.ReadString()), true)
 end)
 
 S.Receive("SceneDelete", function(ply)

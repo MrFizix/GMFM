@@ -273,7 +273,12 @@ function E.LuaList()
 end
 
 -- an effect that plays by itself and cannot be stopped at a moment
-function E.IsLive(ent) return IsValid(ent) and ent:GetFxSource() ~= "pcf" end
+-- ((fork) a spy's invisibility, "cloak", is neither: it is drawn on its object, cl_cloak.lua)
+function E.IsLive(ent)
+	if not IsValid(ent) then return false end
+	local src = ent:GetFxSource()
+	return src ~= "pcf" and src ~= "cloak"
+end
 
 ---------------------------------------------------------------------
 -- Playing
@@ -480,6 +485,8 @@ function E.Update(ent)
 	end
 	local now = RealTime()
 	if st.preview and (now - st.preview > E.PREVIEW_MAX or st.done) then st.preview = nil end
+	-- (fork) a spy's invisibility has nothing to play here: cl_cloak.lua draws it on its object
+	if ent:GetFxSource() == "cloak" then return end
 
 	local key = keyOf(ent)
 	local changed = key ~= st.key
@@ -546,6 +553,8 @@ function E.Preview(ent)
 	if ent:GetFxSource() == "pcf" then
 		kill(st)
 		st.preview = RealTime()
+	elseif ent:GetFxSource() == "cloak" then
+		if SPeditor.Cloak then SPeditor.Cloak.Preview(ent) end
 	else
 		E.Fire(ent)
 	end
@@ -587,14 +596,14 @@ function E.Hold(job)
 	if not job.fxHold then
 		local longest = 0
 		for _, ent in ipairs(E.All()) do
-			if ent:GetFxSource() ~= "pcf" and ent.SPFx and not ent:GetNW2Bool("SPeditor_Hidden", false) then
+			if E.IsLive(ent) and ent.SPFx and not ent:GetNW2Bool("SPeditor_Hidden", false) then
 				local T = math.min(E.Time(ent), HOLD_MAX - 2)
 				if T > 0.001 then longest = math.max(longest, T) end
 			end
 		end
 		job.fxHold = { t0 = now, shoot = now + longest }
 		for _, ent in ipairs(E.All()) do
-			if ent:GetFxSource() ~= "pcf" and ent.SPFx then
+			if E.IsLive(ent) and ent.SPFx then
 				local T = math.min(E.Time(ent), HOLD_MAX - 2)
 				if T > 0.001 then ent.SPFx.fireAt = now + longest - T end
 			end

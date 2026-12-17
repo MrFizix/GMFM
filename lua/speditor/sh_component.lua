@@ -18,7 +18,7 @@ Component files get their object like this:   local COMP = SPeditor.Component("i
 Object methods:
   shared   COMP:Lang(lang, tbl)   COMP:L(key, ...)   COMP:Hook(event, fn)   COMP:Print(...)
            COMP:NetStart(name)    COMP:NetReceive(name, fn, noActive)
-  server   COMP:SceneData(save, load)       component data in the scene file
+  server   COMP:SceneData(save, load, merge)  component data in the scene file (merge: fork, optional)
   client   COMP:AddPage{…}   COMP:AddMenu(where, fn)   COMP:AddHotkey{…}   COMP:AddStatus(fn)
 ]]
 SPeditor = SPeditor or {}
@@ -107,8 +107,10 @@ if SERVER then
 	-- load(ply, data, ctx)      data = nil if the scene has no data of the component
 	-- ctx.ents[i] — the object with number i in the scene, ctx.indexOf[ent] — the object's number:
 	-- a file refers to objects by number because a UID does not live between sessions.
-	function COMP:SceneData(save, load)
-		Comps.scene[self.id] = { save = save, load = load, comp = self }
+	-- (fork) merge(ply, data, ctx): a saved scene added to the current one (ctx.merge) — the
+	-- component joins its data to what it has; a component without it keeps its own data then
+	function COMP:SceneData(save, load, merge)
+		Comps.scene[self.id] = { save = save, load = load, merge = merge, comp = self }
 	end
 
 	function Comps.SaveScene(ply, ctx)
@@ -130,8 +132,10 @@ if SERVER then
 	function Comps.LoadScene(ply, data, ctx)
 		data = istable(data) and data or {}
 		for id, h in pairs(Comps.scene) do
-			if h.load then
-				local ok, err = pcall(h.load, ply, istable(data[id]) and data[id] or nil, ctx)
+			local fn
+			if ctx and ctx.merge then fn = h.merge else fn = h.load end
+			if fn then
+				local ok, err = pcall(fn, ply, istable(data[id]) and data[id] or nil, ctx)
 				if not ok then warn(id, ": scene load: ", tostring(err)) end
 			end
 		end

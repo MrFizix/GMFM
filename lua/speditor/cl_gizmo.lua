@@ -1238,8 +1238,11 @@ SPeditor.Hook("Think", "SPeditor.GizmoInput", function()
 	local alt = input.IsKeyDown(KEY_LALT) or input.IsKeyDown(KEY_RALT)
 	local hovering = C.MouseInViewport() and not C.camMode
 	local tgt = getTarget()
+	-- (fork) the points of the selected effect come before the gizmo (cl_fxpoints.lua)
+	local FXP = SPeditor.FxPoints
+	local fxHover = hovering and not alt and FXP and (FXP.Dragging() or FXP.Hover() ~= nil)
 	if not g.drag then
-		g.hover = (tgt and hovering) and hitTest(tgt) or nil
+		g.hover = (tgt and hovering and not fxHover) and hitTest(tgt) or nil
 		-- the bone a click would pick (the skeleton is shown, nothing of the gizmo is under the cursor)
 		local ent = C.selected
 		C.hoverRig = (hovering and not g.hover and SPeditor.Rig) and SPeditor.Rig.Pick(ent) or nil
@@ -1262,6 +1265,8 @@ SPeditor.Hook("Think", "SPeditor.GizmoInput", function()
 		-- a placing tool (b0.2.1, the NPCs of a take) takes the click instead of the selection
 		if hovering and not alt and C.placeTool then
 			C.placeTool.click()
+		elseif hovering and not alt and FXP and FXP.Press() then
+			-- (fork) a point of the selected effect taken by the mouse: cl_fxpoints.lua drags it
 		elseif hovering and not alt then
 			onPress(tgt)
 		end

@@ -3573,7 +3573,7 @@ local function validState(st)
 	return false
 end
 
-COMP:SceneData(function(ply, ctx)
+local function sceneSave(ply, ctx)
 	local a = A[ply]
 	if not a or (next(a.tracks) == nil and #(a.sounds or {}) == 0 and #(a.cuts or {}) == 0 and next(a.world or {}) == nil
 		and #(a.groups or {}) == 0) then return nil end
@@ -3648,7 +3648,9 @@ COMP:SceneData(function(ply, ctx)
 	end
 	return { version = 1, cuts = next(cuts) and cuts or nil, groups = next(groups) and groups or nil, marks = a.marks and #a.marks > 0 and a.marks or nil, markSets = a.markSets and #a.markSets > 0 and a.markSets or nil, clips = a.clips and #a.clips > 0 and a.clips or nil, fps = a.fps, frames = a.frames, frame = math.floor(a.cur + 0.5), loop = a.loop, bounce = a.bounce, tracks = tracks, faces = next(faces) and faces or nil,
 		sounds = sounds, proc = next(proc) and proc or nil, world = world }
-end, function(ply, data, ctx)
+end
+
+local function sceneLoad(ply, data, ctx)
 	local a = anim(ply)
 	worldRest(a)
 	a.tracks, a.sounds, a.playing, a.cur, a.proc, a.procOn, a.cuts, a.world, a.groups = {}, {}, false, 0, {}, nil, {}, {}, {}
@@ -3764,11 +3766,162 @@ end, function(ply, data, ctx)
 	-- The objects came back with the pose they were saved in; the keys now put them on their frame.
 	local cur = math.floor((tonumber(data and data.frame) or 0) + 0.5)
 	a.cur = math.Clamp(cur, 0, a.frames)
+	-- (fork) read aside, to be added to the current animation: sceneMerge puts it in
+	if ctx and ctx.aside then return end
 	SA.ApplyAll(ply, a.cur)
 	S.AttachFollow()
 	SA.SendSummary(ply)
 	sendFrame(ply)
+end
+
+---------------------------------------------------------------------
+-- (fork) A saved scene added to the current one (Scene page → "Add to current scene").
+-- Its objects are new (sv_persistence.lua); here their animation joins the current one:
+--   * their keys, procedural motion and sounds are added; the frames of the added scene are
+--     put in the current frame rate when the two differ, and the timeline grows to the longer one;
+--   * bookmarks and tracks (groups of objects) are added; map movers the current scene does
+--     not animate are added too;
+--   * the film itself — the camera cuts and the FX clips of the timeline — stays the current
+--     scene's; they come from the added scene only when the current one has none;
+--   * the frame rate, the length (unless the added scene is longer), loop and the playhead stay.
+-- What the film parts were before is kept (merges[ply][id]): the client's undo step for the
+-- merge removes the added objects and puts these back ("MergeStep").
+---------------------------------------------------------------------
+local merges = {}          -- [ply] = { [id] = { before = parts, after = parts }, last = id }
+local function filmParts(a)
+	return { frames = a.frames, sounds = table.Copy(a.sounds or {}), cuts = table.Copy(a.cuts or {}),
+		clips = table.Copy(a.clips or {}), marks = table.Copy(a.marks or {}), markSets = table.Copy(a.markSets or {}),
+		groups = table.Copy(a.groups or {}) }
+end
+
+local function sceneMerge(ply, data, ctx)
+	if not data then return end      -- the scene has no animation: its objects stand as saved
+	local cur = anim(ply)
+	local before = filmParts(cur)
+	-- the added scene's animation, read with the loader into a state of its own
+	local ops = SA.Ops[ply]
+	A[ply] = nil
+	local ok, err = pcall(sceneLoad, ply, data, { ents = ctx.ents, indexOf = ctx.indexOf, aside = true })
+	local b = A[ply]
+	A[ply] = cur
+	SA.Ops[ply] = ops
+	if not ok then error(err) end
+	if not b then return end
+
+	-- a frame of the added scene in the frames of the current one
+	local k = (b.fps and cur.fps and b.fps ~= cur.fps) and cur.fps / b.fps or 1
+	local function fr(f) return math.Clamp(math.floor((tonumber(f) or 0) * k + 0.5), 0, SA.MAX_FRAMES) end
+	cur.frames = math.Clamp(math.max(cur.frames, math.ceil(b.frames * k)), 1, SA.MAX_FRAMES)
+
+	for id, tr in pairs(b.tracks or {}) do
+		if k ~= 1 then
+			local keys = {}
+			for f, key in pairs(tr.keys) do keys[fr(f)] = key end
+			tr.keys = keys
+			reorder(tr)
+		end
+		cur.tracks[id] = tr
+	end
+	cur.proc = cur.proc or {}
+	for uid, pr in pairs(b.proc or {}) do cur.proc[uid] = pr end
+
+	-- sounds after the current ones, with numbers of their own
+	local sounds, top = {}, 0
+	for _, c in ipairs(cur.sounds or {}) do
+		sounds[#sounds + 1] = c
+		top = math.max(top, c.id or 0)
+	end
+	for _, c in ipairs(b.sounds or {}) do
+		top = top + 1
+		c.id = top
+		if k ~= 1 then
+			c.f = fr(c.f)
+			if c.len then c.len = math.max(1, fr(c.len)) end
+			if istable(c.env) then
+				for i = 1, #c.env, 3 do c.env[i] = fr(c.env[i]) end
+			end
+		end
+		sounds[#sounds + 1] = c
+	end
+	cur.sounds = cleanSounds(sounds)
+
+	if #(cur.cuts or {}) == 0 and #(b.cuts or {}) > 0 then
+		local cuts = {}
+		for _, c in ipairs(b.cuts) do cuts[#cuts + 1] = { f = fr(c.f), uid = c.uid } end
+		cur.cuts = cleanCuts(cuts, cur.frames)
+	end
+	if #(cur.clips or {}) == 0 and #(b.clips or {}) > 0 then
+		local clips = {}
+		for _, c in ipairs(b.clips) do
+			clips[#clips + 1] = { k = c.k, a = fr(c.a), b = fr(c.b), fi = math.floor((c.fi or 0) * k + 0.5),
+				fo = math.floor((c.fo or 0) * k + 0.5), p = c.p }
+		end
+		cur.clips = cleanClips(clips)
+	end
+
+	local marks = {}
+	for _, m in ipairs(cur.marks or {}) do marks[#marks + 1] = m end
+	for _, m in ipairs(b.marks or {}) do marks[#marks + 1] = { f = fr(m.f), name = m.name } end
+	cur.marks = cleanMarks(marks)
+	local sets = {}
+	for _, s in ipairs(cur.markSets or {}) do sets[#sets + 1] = s end
+	for _, s in ipairs(b.markSets or {}) do
+		local ms = {}
+		for _, m in ipairs(s.marks or {}) do ms[#ms + 1] = { f = fr(m.f), name = m.name } end
+		sets[#sets + 1] = { name = s.name, marks = ms }
+	end
+	cur.markSets = cleanMarkSets(sets)
+	local groups = {}
+	for _, g in ipairs(cur.groups or {}) do groups[#groups + 1] = g end
+	for _, g in ipairs(b.groups or {}) do groups[#groups + 1] = g end
+	cur.groups = cleanGroups(groups)
+
+	cur.world = cur.world or {}
+	for id, w in pairs(b.world or {}) do
+		if not cur.world[id] then
+			if k ~= 1 then
+				for _, key in ipairs(w.keys) do key.f = fr(key.f) end
+			end
+			cur.world[id] = w
+		end
+	end
+
+	-- the record for the undo step of the client
+	local m = merges[ply] or { last = 0 }
+	merges[ply] = m
+	m.last = m.last % 65535 + 1
+	m[m.last] = { before = before, after = filmParts(cur) }
+	m[m.last - 16] = nil
+	ctx.mergeId = m.last
+
+	cur.playing = false
+	cur.cur = math.Clamp(cur.cur or 0, 0, cur.frames)
+	SA.ApplyAll(ply, cur.cur)
+	S.AttachFollow()
+	SA.SendSummary(ply)
+	sendFrame(ply)
+end
+
+COMP:SceneData(sceneSave, sceneLoad, sceneMerge)
+
+-- (fork) undo (redo = false) / redo of a merge: the film parts as they were before / after it.
+-- The added objects themselves are removed / brought back by the client (ObjRemove / ObjRestore).
+COMP:NetReceive("MergeStep", function(ply)
+	local id, redo = net.ReadUInt(16), net.ReadBool()
+	local rec = merges[ply] and merges[ply][id]
+	if not rec then return end
+	local parts = redo and rec.after or rec.before
+	local a = anim(ply)
+	a.frames = parts.frames
+	a.sounds, a.cuts, a.clips = table.Copy(parts.sounds), table.Copy(parts.cuts), table.Copy(parts.clips)
+	a.marks, a.markSets, a.groups = table.Copy(parts.marks), table.Copy(parts.markSets), table.Copy(parts.groups)
+	a.cur = math.Clamp(a.cur or 0, 0, a.frames)
+	SA.ApplyAll(ply, a.cur)
+	SA.SendSummary(ply)
+	sendFrame(ply)
 end)
+
+COMP:Hook("SPeditor_PlayerCleanup", function(ply) merges[ply] = nil end, "merges")
 
 ---------------------------------------------------------------------
 -- Procedural motion (a0.5): life on top of the keys, worked out from the time of the frame,

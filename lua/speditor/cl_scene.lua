@@ -77,6 +77,8 @@ function C.BuildEntityList()
 		elseif C.IsEffect(e) then
 			kind, base = "effect", e:GetFxName()
 			if base == "" then base = SPeditor.L("obj_name_effect") end
+			-- (fork) a spy's invisibility (cl_cloak.lua)
+			if e:GetFxSource() == "cloak" and SPeditor.Cloak then base = SPeditor.Cloak.BaseName(e) end
 		else
 			kind = C.IsRagdoll(e) and "ragdoll" or "prop"
 			base = string.StripExtension(string.GetFileFromFilename(e:GetModel() or "prop") or "prop")

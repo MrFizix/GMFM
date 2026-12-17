@@ -1275,7 +1275,8 @@ function S.ApplyLook(ent, d)
 	ent:SetNW2String("SPeditor_Tints", table.concat(tints, ";"))
 
 	-- the Face Poser's flex scale (b0.2.3): every face slider goes this many times further
-	local fs = (ent:GetFlexNum() or 0) > 0 and SPeditor.Clamp(d.flexscale, 0.1, 10, 1) or 1
+	-- (fork: down to -5, as the Face Poser's own Flex Scale slider goes)
+	local fs = (ent:GetFlexNum() or 0) > 0 and SPeditor.Clamp(d.flexscale, -5, 10, 1) or 1
 	if math.abs(fs - 1) < 0.001 then fs = 1 end
 	if ent:GetFlexScale() ~= fs then ent:SetFlexScale(fs) end
 	ent:SetNW2Float("SPeditor_FlexScale", fs)
@@ -1557,6 +1558,10 @@ function S.ApplyEffect(ent, d)
 		ent:SetNW2String("SPeditor_FxAtt", att)
 		ent:SetNW2Int("SPeditor_FxOn", att ~= "" and math.floor(SPeditor.Num(d.on, 0)) or 0)
 	end
+	-- (fork) a spy's invisibility: the object it hides, by its UID (cl_cloak.lua)
+	if d.on ~= nil and ent:GetFxSource() == "cloak" and ent:GetNW2String("SPeditor_FxAtt", "") == "" then
+		ent:SetNW2Int("SPeditor_FxOn", math.max(math.floor(SPeditor.Num(d.on, 0)), 0))
+	end
 end
 
 function S.SpawnEffect(ply, d)
@@ -1577,6 +1582,8 @@ function S.EffectData(ent, pos)
 	for _, f in ipairs(SPeditor.EffectFields) do d[f.key] = ent["Get" .. f.nw](ent) end
 	local att = ent:GetNW2String("SPeditor_FxAtt", "")
 	if att ~= "" then d.att, d.on = att, ent:GetNW2Int("SPeditor_FxOn", 0) end
+	-- (fork) the object a spy's invisibility hides (saved by its number in the scene, a copy hides it too)
+	if att == "" and d.src == "cloak" and ent:GetNW2Int("SPeditor_FxOn", 0) ~= 0 then d.on = ent:GetNW2Int("SPeditor_FxOn", 0) end
 	return d
 end
 

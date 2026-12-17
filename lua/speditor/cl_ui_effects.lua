@@ -30,13 +30,18 @@ local cvAutoPlay = CreateClientConVar("gmfm_fx_autoplay", "1", true, false,
 	"GM:FM: a new effect in a scene with animation plays from the playhead to the end", 0, 1)
 
 function UI.SpawnEffect(item)
+	-- (fork) a spy's invisibility goes on the selected object (cl_cloak.lua)
+	if item.src == "cloak" and SPeditor.Cloak then return SPeditor.Cloak.Spawn(item.name) end
 	if cvAutoPlay:GetBool() then C.fxAutoPlayUntil = RealTime() + 5 end
 	C.SendEffectSpawn(describe(item))
 end
 
 function UI.ReplaceEffect(ent, item)
 	if not C.IsEffect(ent) then return end
-	C.SendEffectEdit(ent, { src = item.src, name = item.name, file = item.file or "" }, true)
+	-- (fork) one invisibility for another keeps its colour (cl_cloak.lua)
+	local file = item.file or ""
+	if item.src == "cloak" and ent:GetFxSource() == "cloak" then file = ent:GetFxFile() end
+	C.SendEffectEdit(ent, { src = item.src, name = item.name, file = file }, true)
 end
 
 function UI.ToggleEffects()
@@ -166,6 +171,9 @@ function UI.BuildEffects()
 		for _, it in ipairs(itemsOfList("tool", Fx.ToolList(), L("effb_tool"))) do everything[#everything + 1] = it end
 		for _, it in ipairs(itemsOfList("lua", Fx.EngineList(), L("effb_engine"))) do everything[#everything + 1] = it end
 		for _, it in ipairs(itemsOfList("lua", Fx.LuaList(), L("effb_lua"))) do everything[#everything + 1] = it end
+		if SPeditor.Cloak then
+			for _, it in ipairs(itemsOfList("cloak", SPeditor.Cloak.List(), L("cloak_folder"))) do everything[#everything + 1] = it end
+		end
 		return everything
 	end
 
@@ -184,9 +192,9 @@ function UI.BuildEffects()
 		show(out)
 	end
 
-	local function choose(items, live)
+	local function choose(items, live, hintKey)
 		current = { items = items, live = live }
-		hint:SetText(L(live and "effb_hint_live" or "effb_hint_pcf"))
+		hint:SetText(L(hintKey or (live and "effb_hint_live" or "effb_hint_pcf")))
 		if (search:GetValue() or "") ~= "" then search:SetValue("") end
 		refresh()
 	end
@@ -323,6 +331,12 @@ function UI.BuildEffects()
 	listNode(L("effb_tool"), "icon16/wand.png", "tool", Fx.ToolList)
 	listNode(L("effb_engine"), "icon16/cog.png", "lua", Fx.EngineList)
 	listNode(L("effb_lua"), "icon16/script.png", "lua", Fx.LuaList)
+	-- (fork) a spy's invisibility on an object of the scene (cl_cloak.lua)
+	if SPeditor.Cloak then
+		local n = tree:AddNode(L("cloak_folder"), "icon16/user_gray.png")
+		UI.NodeColor(n, COL.ORANGE)
+		n.DoClick = function() choose(itemsOfList("cloak", SPeditor.Cloak.List(), L("cloak_folder")), true, "cloak_hint") end
+	end
 
 	choose(allOf(true), false)
 end

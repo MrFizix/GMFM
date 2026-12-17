@@ -59,6 +59,8 @@ SPeditor.Net = {
 	SceneSave     = "SPeditor_SceneSave",
 	SceneLoad     = "SPeditor_SceneLoad",
 	SceneLoaded   = "SPeditor_SceneLoaded",
+	SceneMerge    = "SPeditor_SceneMerge",      -- (fork) add a saved scene to the current one
+	SceneMerged   = "SPeditor_SceneMerged",
 	SceneList     = "SPeditor_SceneList",
 	SceneListData = "SPeditor_SceneListData",
 	SceneDelete   = "SPeditor_SceneDelete",
@@ -145,7 +147,22 @@ SPeditor.CameraFields = {
 --   lua  — an effect started with util.Effect (engine and Lua effects, addons included).
 -- The last two play by themselves and cannot be stopped: they are started over, not frozen.
 -- key — field name in state tables, nw — NetworkVar name of the entity.
-SPeditor.EffectSources = { pcf = true, tool = true, lua = true }
+SPeditor.EffectSources = { pcf = true, tool = true, lua = true, cloak = true }
+
+-- (fork) cloak — a spy's invisibility on an object of the scene (cl_cloak.lua). It is no particle
+-- effect: the object it hides is SPeditor_FxOn (its UID), the name is the style, the moment
+-- (FxTime) is how invisible the object is, 0…1 (keyed like any moment), FxScale the strength of
+-- the ripple, and the "file" holds the colour and whether objects attached to it vanish too:
+-- "R G B W" (W = 1 / 0).
+SPeditor.CloakStyles = { spy = true, flicker = true, glow = true }
+SPeditor.CloakDefault = "255 90 70 1"
+function SPeditor.CleanCloakFile(s)
+	if type(s) ~= "string" then return SPeditor.CloakDefault end
+	local r, g, b, w = string.match(s, "^(%d+) (%d+) (%d+) ([01])$")
+	r, g, b = tonumber(r), tonumber(g), tonumber(b)
+	if not (r and g and b) or r > 255 or g > 255 or b > 255 then return SPeditor.CloakDefault end
+	return string.format("%d %d %d %s", r, g, b, w)
+end
 SPeditor.EffectFields = {
 	{ key = "time",   nw = "FxTime",   min = 0,    max = 600,  default = 0.25 },   -- the moment of the effect, seconds from its start
 	{ key = "scale",  nw = "FxScale",  min = 0.05, max = 20,   default = 1 },      -- size (tool and lua effects)
@@ -159,6 +176,10 @@ function SPeditor.CleanEffect(d)
 	if not SPeditor.EffectSources[src] or type(name) ~= "string" then return nil end
 	if name == "" or #name > 96 or string.find(name, "[%c\"]") then return nil end
 	if src ~= "pcf" and string.find(name, "[^%w_%-%.]") then return nil end
+	if src == "cloak" then
+		if not SPeditor.CloakStyles[name] then return nil end
+		return { src = src, name = name, file = SPeditor.CleanCloakFile(path) }
+	end
 	if src ~= "pcf" or type(path) ~= "string" then path = "" end
 	if path ~= "" then
 		path = string.gsub(path, "\\", "/")

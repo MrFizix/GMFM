@@ -315,6 +315,15 @@ function UI.BuildASE(body)
 			end):SetChecked(GetConVar("gmfm_ase_merged"):GetBool())
 		end
 		m:AddSpacer()
+		-- (fork) GMod's Poser tool panels or the SFM sliders in the control column
+		local GP = SPeditor.GModPosers
+		if GP then
+			m:AddOption(L("gp_mode"), function()
+				GP.SetEnabled(not GP.Enabled())
+				timer.Simple(0.05, function() if rebuildControls then rebuildControls() end end)
+			end):SetChecked(GP.Enabled())
+			m:AddSpacer()
+		end
 		m:AddOption(L("expand_all"), function() UI.ExpandTree(true) end)
 		m:AddOption(L("collapse_all"), function() UI.ExpandTree(false) end)
 		m:Open()
@@ -422,8 +431,12 @@ function UI.BuildASE(body)
 	split.Think = function(s)
 		if sized or s:GetWide() < 50 then return end
 		sized = true
-		-- the skeleton is deeper than the groups: its column is wider
-		s:SetLeftWidth(math.floor(s:GetWide() * (UI.AseTreeMode() == "skeleton" and 0.6 or 0.48)))
+		-- the skeleton is deeper than the groups: its column is wider; (fork) GMod's tool panels
+		-- want a wider control column than the sliders
+		local GP = SPeditor.GModPosers
+		local gp = GP and GP.Enabled()
+		local share = UI.AseTreeMode() == "skeleton" and (gp and 0.5 or 0.6) or (gp and 0.36 or 0.48)
+		s:SetLeftWidth(math.floor(s:GetWide() * share))
 		right:SetTopHeight(math.floor(math.max(right:GetTall(), 300) * 0.34))
 	end
 
@@ -535,6 +548,11 @@ function UI.BuildASE(body)
 			return
 		end
 
+		-- (fork) a spy's invisibility: how invisible, and its keys (cl_cloak.lua)
+		if C.IsEffect(ent) and ent:GetFxSource() == "cloak" and SPeditor.Cloak then
+			SPeditor.Cloak.Presets(ent, presetHeader, presetRow)
+			return
+		end
 		if C.IsEffect(ent) then
 			-- the moment of the effect: how long after its start it is shown
 			presetHeader(L("eff_moments"))
@@ -720,6 +738,9 @@ function UI.BuildASE(body)
 		local F = SPeditor.Fingers
 		local hand = F.Hands(ent)[side]
 		if not hand then return end
+		-- (fork) GMod's own Finger Poser panel (cl_gmodposers.lua)
+		local GP = SPeditor.GModPosers
+		if GP and GP.Enabled() then GP.FingerPanel(controls, ent, side) return end
 		ctrlHeader(L("fp_hand_" .. side), side == "R" and COL.RED or COL.GREEN)
 		local fp = vgui.Create("SPeditorFingerPoser", controls)
 		fp:Dock(TOP)
@@ -1120,6 +1141,11 @@ function UI.BuildASE(body)
 	end
 
 	local function effectControls(ent)
+		-- (fork) a spy's invisibility has controls of its own (cl_cloak.lua)
+		if ent:GetFxSource() == "cloak" and SPeditor.Cloak then
+			SPeditor.Cloak.Controls(controls, ent, ctrl)
+			return
+		end
 		local live = SPeditor.Effects.IsLive(ent)
 		local kind = L("eff_src_" .. ent:GetFxSource())
 		local nameRow = UI.LinkRow(controls, "", COL.ORANGE, nil, function() UI.ToggleEffects() end)
@@ -1145,6 +1171,20 @@ function UI.BuildASE(body)
 		field("time", L("eff_time"), 0, 10, 2)
 		if live then field("scale", L("eff_scale"), 0.05, 10, 2) end
 		field("length", L("eff_length"), 0, 2000, 0)
+		-- (fork) the points of the effect: dragged in the viewport, or put with a click (cl_fxpoints.lua)
+		local FXP = SPeditor.FxPoints
+		if FXP then
+			UI.LinkRow(controls, L("fxp_pick1"), COL.TEXT, nil, function() FXP.PickPoint(ent, 1) end)
+			UI.LinkRow(controls, L("fxp_pick2"), COL.TEXT, nil, function() FXP.PickPoint(ent, 2) end)
+			local help = vgui.Create("DLabel", controls)
+			help:Dock(TOP)
+			help:DockMargin(6, 2, 6, 4)
+			help:SetFont("SPeditor.Small")
+			help:SetTextColor(COL.DIM)
+			help:SetWrap(true)
+			help:SetAutoStretchVertical(true)
+			help:SetText(L("fxp_help"))
+		end
 		UI.LinkRow(controls, L("eff_play"), COL.TEXT, nil, function() SPeditor.Effects.Preview(ent) end)
 		UI.LinkRow(controls, L("eff_play_anim"), COL.TEXT, nil, function()
 			local SA = SPeditor.Component("saeditor").SA
@@ -1207,11 +1247,20 @@ function UI.BuildASE(body)
 			return
 		end
 
+		-- (fork) GMod's own Poser tools instead of the sliders (cl_gmodposers.lua)
+		local GP = SPeditor.GModPosers
+		local gmodTools = GP and GP.Enabled()
 		if (scope == "all" or scope == "eyes") and hasEyes(ent) then
-			if scope == "all" then ctrlHeader(L("grp_eyes")) end
-			eyeControls(ent)
+			if gmodTools then
+				GP.EyePanel(controls, ent)
+			else
+				if scope == "all" then ctrlHeader(L("grp_eyes")) end
+				eyeControls(ent)
+			end
 		end
-		if scope == "all" or scope == "face" or faceGroup then
+		if gmodTools and (scope == "all" or scope == "face" or faceGroup) then
+			GP.FacePanel(controls, ent, faceGroup)
+		elseif scope == "all" or scope == "face" or faceGroup then
 			local groups = flexGroupsOf(ent)
 			if (ent:GetFlexNum() or 0) > 96 then
 				local note = vgui.Create("DLabel", controls)
@@ -1231,6 +1280,7 @@ function UI.BuildASE(body)
 			end
 		end
 		if scope == "all" or boneGroup then
+			if gmodTools then GP.InflatorPanel(controls, ent) end
 			local groups = boneGroupsOf(ent)
 			for _, g in ipairs(GROUP_ORDER) do
 				if groups[g] and (not boneGroup or boneGroup == g) then
