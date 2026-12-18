@@ -30,17 +30,21 @@ local cvAutoPlay = CreateClientConVar("gmfm_fx_autoplay", "1", true, false,
 	"GM:FM: a new effect in a scene with animation plays from the playhead to the end", 0, 1)
 
 function UI.SpawnEffect(item)
-	-- (fork) a spy's invisibility goes on the selected object (cl_cloak.lua)
-	if item.src == "cloak" and SPeditor.Cloak then return SPeditor.Cloak.Spawn(item.name) end
+	-- (fork) an effect of its own kind is made by its file: an invisibility or a change of
+	-- material goes on the selected object, a decal is put with clicks (SPeditor.FxKinds)
+	local kind = SPeditor.FxKinds and SPeditor.FxKinds[item.src]
+	if kind and kind.Spawn then return kind.Spawn(item.name, item) end
 	if cvAutoPlay:GetBool() then C.fxAutoPlayUntil = RealTime() + 5 end
 	C.SendEffectSpawn(describe(item))
 end
 
 function UI.ReplaceEffect(ent, item)
 	if not C.IsEffect(ent) then return end
-	-- (fork) one invisibility for another keeps its colour (cl_cloak.lua)
+	-- (fork) an effect of its own kind replaces itself (one invisibility for another keeps its
+	-- colour, a decal takes a variant of the new one: SPeditor.FxKinds)
+	local kind = SPeditor.FxKinds and SPeditor.FxKinds[item.src]
+	if kind and kind.Replace then return kind.Replace(ent, item) end
 	local file = item.file or ""
-	if item.src == "cloak" and ent:GetFxSource() == "cloak" then file = ent:GetFxFile() end
 	C.SendEffectEdit(ent, { src = item.src, name = item.name, file = file }, true)
 end
 
@@ -171,8 +175,11 @@ function UI.BuildEffects()
 		for _, it in ipairs(itemsOfList("tool", Fx.ToolList(), L("effb_tool"))) do everything[#everything + 1] = it end
 		for _, it in ipairs(itemsOfList("lua", Fx.EngineList(), L("effb_engine"))) do everything[#everything + 1] = it end
 		for _, it in ipairs(itemsOfList("lua", Fx.LuaList(), L("effb_lua"))) do everything[#everything + 1] = it end
-		if SPeditor.Cloak then
-			for _, it in ipairs(itemsOfList("cloak", SPeditor.Cloak.List(), L("cloak_folder"))) do everything[#everything + 1] = it end
+		for _, src in ipairs(SPeditor.FxKindOrder or {}) do
+			local kind = SPeditor.FxKinds[src]
+			if kind and kind.List then
+				for _, it in ipairs(itemsOfList(src, kind.List(), L(kind.folder))) do everything[#everything + 1] = it end
+			end
 		end
 		return everything
 	end
@@ -331,11 +338,14 @@ function UI.BuildEffects()
 	listNode(L("effb_tool"), "icon16/wand.png", "tool", Fx.ToolList)
 	listNode(L("effb_engine"), "icon16/cog.png", "lua", Fx.EngineList)
 	listNode(L("effb_lua"), "icon16/script.png", "lua", Fx.LuaList)
-	-- (fork) a spy's invisibility on an object of the scene (cl_cloak.lua)
-	if SPeditor.Cloak then
-		local n = tree:AddNode(L("cloak_folder"), "icon16/user_gray.png")
-		UI.NodeColor(n, COL.ORANGE)
-		n.DoClick = function() choose(itemsOfList("cloak", SPeditor.Cloak.List(), L("cloak_folder")), true, "cloak_hint") end
+	-- (fork) the effects of their own kind: a spy's invisibility, a change of material, decals
+	for _, src in ipairs(SPeditor.FxKindOrder or {}) do
+		local kind = SPeditor.FxKinds[src]
+		if kind and kind.List then
+			local n = tree:AddNode(L(kind.folder), kind.icon or "icon16/star.png")
+			UI.NodeColor(n, COL.ORANGE)
+			n.DoClick = function() choose(itemsOfList(src, kind.List(), L(kind.folder)), true, kind.hint) end
+		end
 	end
 
 	choose(allOf(true), false)

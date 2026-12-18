@@ -272,12 +272,28 @@ function E.LuaList()
 	return out
 end
 
+-- (fork) Effects of their own kind, drawn by their own files on the objects of the scene, not
+-- played here: a spy's invisibility (cl_cloak.lua), a change of material (cl_matfx.lua), a decal
+-- (cl_decals.lua). Each file puts its table here under its source, with what the windows ask of it:
+--   List() -> { { name, title } }      Spawn(name)       Replace(ent, item)     BaseName(ent)
+--   Presets(ent, header, row)          Controls(panel, ent, ctrl)              Preview(ent)
+--   folder, hint (string ids), icon    — the folder of the Effects window
+SPeditor.FxKinds = SPeditor.FxKinds or {}
+SPeditor.FxKindOrder = SPeditor.FxKindOrder or {}
+function E.RegisterKind(src, kind)
+	SPeditor.FxKinds[src] = kind
+	if not table.HasValue(SPeditor.FxKindOrder, src) then SPeditor.FxKindOrder[#SPeditor.FxKindOrder + 1] = src end
+end
+function E.Kind(ent)
+	return IsValid(ent) and ent.GetFxSource and SPeditor.FxKinds[ent:GetFxSource()] or nil
+end
+
 -- an effect that plays by itself and cannot be stopped at a moment
--- ((fork) a spy's invisibility, "cloak", is neither: it is drawn on its object, cl_cloak.lua)
+-- ((fork) the effects of their own kind are neither: they are drawn on their objects)
 function E.IsLive(ent)
 	if not IsValid(ent) then return false end
 	local src = ent:GetFxSource()
-	return src ~= "pcf" and src ~= "cloak"
+	return src ~= "pcf" and not SPeditor.FxKinds[src]
 end
 
 ---------------------------------------------------------------------
@@ -485,8 +501,8 @@ function E.Update(ent)
 	end
 	local now = RealTime()
 	if st.preview and (now - st.preview > E.PREVIEW_MAX or st.done) then st.preview = nil end
-	-- (fork) a spy's invisibility has nothing to play here: cl_cloak.lua draws it on its object
-	if ent:GetFxSource() == "cloak" then return end
+	-- (fork) an effect of its own kind has nothing to play here: its file draws it on its object
+	if SPeditor.FxKinds[ent:GetFxSource()] then return end
 
 	local key = keyOf(ent)
 	local changed = key ~= st.key
@@ -553,8 +569,9 @@ function E.Preview(ent)
 	if ent:GetFxSource() == "pcf" then
 		kill(st)
 		st.preview = RealTime()
-	elseif ent:GetFxSource() == "cloak" then
-		if SPeditor.Cloak then SPeditor.Cloak.Preview(ent) end
+	elseif E.Kind(ent) then
+		local k = E.Kind(ent)
+		if k.Preview then k.Preview(ent) end
 	else
 		E.Fire(ent)
 	end

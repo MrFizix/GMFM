@@ -19,7 +19,8 @@ function S.IsAux(ent)     return S.IsLight(ent) or S.IsCamera(ent) or S.IsEffect
 local function kindOf(ent)
 	if S.IsLight(ent) then return "light" end
 	if S.IsCamera(ent) then return "camera" end
-	if S.IsEffect(ent) then return "effect" end
+	-- (fork) decals count apart: a wall shot through holds many of them (cl_decals.lua)
+	if S.IsEffect(ent) then return ent:GetFxSource() == "decal" and "decal" or "effect" end
 	return "prop"
 end
 
@@ -28,6 +29,7 @@ local LIMITS = {
 	light  = function() return Cfg.MaxLights end,
 	camera = function() return Cfg.MaxCameras end,
 	effect = function() return Cfg.MaxEffects end,
+	decal  = function() return Cfg.MaxDecals or 256 end,
 }
 
 ---------------------------------------------------------------------
@@ -1558,14 +1560,16 @@ function S.ApplyEffect(ent, d)
 		ent:SetNW2String("SPeditor_FxAtt", att)
 		ent:SetNW2Int("SPeditor_FxOn", att ~= "" and math.floor(SPeditor.Num(d.on, 0)) or 0)
 	end
-	-- (fork) a spy's invisibility: the object it hides, by its UID (cl_cloak.lua)
-	if d.on ~= nil and ent:GetFxSource() == "cloak" and ent:GetNW2String("SPeditor_FxAtt", "") == "" then
+	-- (fork) a spy's invisibility, a change of material: the object it acts on, by its UID
+	if d.on ~= nil and SPeditor.TargetEffects[ent:GetFxSource()] and ent:GetNW2String("SPeditor_FxAtt", "") == "" then
 		ent:SetNW2Int("SPeditor_FxOn", math.max(math.floor(SPeditor.Num(d.on, 0)), 0))
 	end
 end
 
 function S.SpawnEffect(ply, d)
-	if S.AtLimit(ply, "effect") then return nil, "#err_limit_effect" end
+	if d.src == "decal" then
+		if S.AtLimit(ply, "decal") then return nil, "#err_limit_decal" end
+	elseif S.AtLimit(ply, "effect") then return nil, "#err_limit_effect" end
 	if not SPeditor.CleanEffect(d) then return nil, "#err_effect_name" end
 	local ent = ents.Create("speditor_effect")
 	if not IsValid(ent) then return nil, "#err_create" end
@@ -1574,6 +1578,12 @@ function S.SpawnEffect(ply, d)
 	ent:Spawn()
 	S.ApplyEffect(ent, d)
 	S.Track(ply, ent)
+	-- (fork) a decal put on an object of the scene sticks to it: attached to the bone it lies on
+	-- (cl_decals.lua); a loaded scene or a copy brings its attachment by itself
+	if ent:GetFxSource() == "decal" and d.stick ~= nil then
+		local par = S.FindUID(ply, math.floor(SPeditor.Num(d.stick, 0)))
+		if IsValid(par) and par ~= ent then S.Attach(ent, par, math.floor(SPeditor.Num(d.bone, -1))) end
+	end
 	return ent
 end
 
@@ -1583,7 +1593,7 @@ function S.EffectData(ent, pos)
 	local att = ent:GetNW2String("SPeditor_FxAtt", "")
 	if att ~= "" then d.att, d.on = att, ent:GetNW2Int("SPeditor_FxOn", 0) end
 	-- (fork) the object a spy's invisibility hides (saved by its number in the scene, a copy hides it too)
-	if att == "" and d.src == "cloak" and ent:GetNW2Int("SPeditor_FxOn", 0) ~= 0 then d.on = ent:GetNW2Int("SPeditor_FxOn", 0) end
+	if att == "" and SPeditor.TargetEffects[d.src] and ent:GetNW2Int("SPeditor_FxOn", 0) ~= 0 then d.on = ent:GetNW2Int("SPeditor_FxOn", 0) end
 	return d
 end
 

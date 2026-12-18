@@ -147,7 +147,9 @@ SPeditor.CameraFields = {
 --   lua  — an effect started with util.Effect (engine and Lua effects, addons included).
 -- The last two play by themselves and cannot be stopped: they are started over, not frozen.
 -- key — field name in state tables, nw — NetworkVar name of the entity.
-SPeditor.EffectSources = { pcf = true, tool = true, lua = true, cloak = true }
+SPeditor.EffectSources = { pcf = true, tool = true, lua = true, cloak = true, decal = true, matfx = true }
+-- (fork) the effects that act on an object of the scene, kept by its UID in SPeditor_FxOn
+SPeditor.TargetEffects = { cloak = true, matfx = true }
 
 -- (fork) cloak — a spy's invisibility on an object of the scene (cl_cloak.lua). It is no particle
 -- effect: the object it hides is SPeditor_FxOn (its UID), the name is the style, the moment
@@ -169,16 +171,54 @@ SPeditor.EffectFields = {
 	{ key = "length", nw = "FxLength", min = 0,    max = 8000, default = 0 },      -- distance to the second point (tracers, beams)
 }
 
+-- (fork) decal — a decal of the engine (cl_decals.lua): the name is its material
+-- ("decals/blood3"), the moment (FxTime) above 0 shows it, FxScale is its size. It lies where the
+-- arrow of the effect meets a surface; put on an object it is attached to the bone it lies on.
+function SPeditor.CleanDecalPath(s)
+	if type(s) ~= "string" then return nil end
+	s = string.lower(string.gsub(s, "\\", "/"))
+	if s == "" or #s > 96 or string.find(s, "..", 1, true) or not string.match(s, "^[%w_%-%./]+$") then return nil end
+	return s
+end
+
+-- (fork) matfx — an object of the scene goes from its own material to another (cl_matfx.lua):
+-- the object is SPeditor_FxOn, the name the way it goes, the moment (FxTime) how far, 0…1,
+-- FxScale the width of the edge, and the file "material|R G B E W": the material, the colour of
+-- the glowing edge, E = 1 — the edge glows, W = 1 — the objects attached to it change too.
+SPeditor.MatFxStyles = { up = true, down = true, arrow = true, fade = true }
+SPeditor.MatFxDefault = "models/shiny|255 190 90 1 1"
+function SPeditor.CleanMatFxFile(s)
+	if type(s) ~= "string" then return SPeditor.MatFxDefault end
+	local m, r, g, b, e, w = string.match(s, "^([^|]+)|(%d+) (%d+) (%d+) ([01]) ([01])$")
+	m = SPeditor.CleanDecalPath(m)
+	r, g, b = tonumber(r), tonumber(g), tonumber(b)
+	if not (m and r and g and b) or r > 255 or g > 255 or b > 255 then return SPeditor.MatFxDefault end
+	return string.format("%s|%d %d %d %s %s", m, r, g, b, e, w)
+end
+
 -- A checked copy of an effect description { src, name, file }, or nil
 function SPeditor.CleanEffect(d)
 	if type(d) ~= "table" then return nil end
 	local src, name, path = d.src, d.name, d.file
 	if not SPeditor.EffectSources[src] or type(name) ~= "string" then return nil end
 	if name == "" or #name > 96 or string.find(name, "[%c\"]") then return nil end
+	if src == "decal" then
+		name = SPeditor.CleanDecalPath(name)
+		if not name then return nil end
+		-- the file keeps which way the decal faces: "w x y z" — the surface's normal in the
+		-- world, "b x y z" — in the frame of the bone the effect is attached to (cl_decals.lua)
+		local f = ""
+		if type(path) == "string" and #path <= 64 and string.match(path, "^[wb] %-?[%d%.]+ %-?[%d%.]+ %-?[%d%.]+$") then f = path end
+		return { src = src, name = name, file = f }
+	end
 	if src ~= "pcf" and string.find(name, "[^%w_%-%.]") then return nil end
 	if src == "cloak" then
 		if not SPeditor.CloakStyles[name] then return nil end
 		return { src = src, name = name, file = SPeditor.CleanCloakFile(path) }
+	end
+	if src == "matfx" then
+		if not SPeditor.MatFxStyles[name] then return nil end
+		return { src = src, name = name, file = SPeditor.CleanMatFxFile(path) }
 	end
 	if src ~= "pcf" or type(path) ~= "string" then path = "" end
 	if path ~= "" then
@@ -201,6 +241,7 @@ SPeditor.Config = {
 	MaxLights       = 24,
 	MaxCameras      = 16,
 	MaxEffects      = 64,
+	MaxDecals       = 256,     -- (fork) decals (cl_decals.lua), apart from the effects
 	MaxSceneName    = 48,
 	MaxMetaLen      = 8000,
 	AutosaveKeep    = 5,       -- how many autosaves to keep

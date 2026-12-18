@@ -53,7 +53,29 @@ Poser tools instead of GM:FM's sliders for the eyes and the face:
   drive the cloak with (`spy_invis`, built into the game) are left off the copies. Parts the
   shader cannot cloak (the eyes and teeth of other models) are left out past the middle. It shows in the
   viewports and on the render; in the editor a selected invisible object stays faintly visible, so
-  it can be found. Saved with the scene (`lua/speditor/cl_cloak.lua`).
+  it can be found. Saved with the scene (`lua/speditor/cl_cloak.lua`);
+- **decals** — Effects → **Decals**: blood, yellow blood, bullet holes (concrete, metal, wood,
+  glass, a big one), scorch marks, a crater, paint, beer, droppings, cuts — the game's own decals.
+  A double click on a kind, then each click on a surface in the viewport puts one (Esc — done).
+  On the map it lies on the wall or floor; on a body or a prop it holds to the bone it lies on and
+  bends with it. Each decal is an effect of the scene: it lies where the arrow of its effect meets
+  a surface (drag the effect to move it, or "Put it again with a click…"; turning it with the
+  gizmo turns a decal on the map; one on a body keeps its turn — the game cannot turn those), **Size** scales it,
+  "Another variant" takes another picture of the same kind, and "Appear / Vanish from this frame"
+  key when it is there. In a scene with animation a new decal appears at the playhead. The game's
+  decals are drawn by the engine, so they show in the viewports and on the render, lit by the map;
+  saved with the scene (`lua/speditor/cl_decals.lua`; up to 256 decals, apart from the effects);
+- **change of material** — Effects → **Change of material**: an object goes over from its own
+  material to another one — **From the feet up**, **From the head down**, **Along the arrow of the
+  effect** or **Dissolve** — with a glowing edge where the new material comes. Select the object
+  first (or choose it with a click); its worn clothes change with it, and with "With the objects
+  attached to it" the props attached to it. The new material comes from a window of the game's
+  materials (those of the sandbox's Material tool and more), any material by its path, or "Take it
+  from an object with a click…". **Change** (0…1) is how far it has gone — key it, or use
+  "Change / Change back from this frame" for the **Transition** time; the colour and width of the
+  edge are set apart. An opaque new material (chrome, metal, brick) is drawn over the object, which
+  keeps its shadow; one that lets light through (glass, a force field, the wireframe) replaces it.
+  It shows in the viewports and on the render; saved with the scene (`lua/speditor/cl_matfx.lua`).
 
 Every change goes through the editor as before: one undo step, and with auto key on, a key on the
 timeline. The texts are GMod's own (`#tool.faceposer.*`, …), so they are in the game's language.

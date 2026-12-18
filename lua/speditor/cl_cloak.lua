@@ -511,20 +511,25 @@ local function setLook(fx, style, col, all)
 	C.SendEffectEdit(fx, { src = "cloak", name = style, file = fileOf(col, all) }, true)
 end
 
-local function setTarget(fx, uid)
+-- (also for a change of material, cl_matfx.lua: hist — the name of the history entry)
+local function setTarget(fx, uid, hist)
 	local before = fx:GetNW2Int("SPeditor_FxOn", 0)
 	if before == uid then return end
 	C.SendEffectEdit(fx, { on = uid }, true, true)
 	local ref = C.Ref(fx)
-	C.PushHistory("cloak target",
+	C.PushHistory(hist or "cloak target",
 		function() local e = C.Deref(ref) if e then C.SendEffectEdit(e, { on = before }, true, true) end end,
 		function() local e = C.Deref(ref) if e then C.SendEffectEdit(e, { on = uid }, true, true) end end)
 end
 
--- choose the object with a click in the viewport
+CL.SetTarget = setTarget
+
+-- choose the object with a click in the viewport. Also for the other effects that act on an
+-- object (cl_matfx.lua): hint — the string of the hint over the viewport; onPick(object) — what
+-- the click does instead of making it the effect's object (the matfx eyedropper)
 local pick
-function CL.PickTarget(fx)
-	if not CL.IsCloak(fx) then return end
+function CL.PickTarget(fx, hint, onPick)
+	if not (IsValid(fx) and fx.GetFxSource and SPeditor.TargetEffects[fx:GetFxSource()]) then return end
 	local tool
 	tool = {
 		click = function()
@@ -536,15 +541,21 @@ function CL.PickTarget(fx)
 				SPeditor.Notify(L("cloak_pick_bad"), 1)
 				return
 			end
-			setTarget(fx, e:GetNW2Int("SPeditor_UID", 0))
+			if onPick then
+				onPick(e)
+			else
+				setTarget(fx, e:GetNW2Int("SPeditor_UID", 0), fx:GetFxSource() == "matfx" and "matfx target" or nil)
+			end
 			surface.PlaySound("garrysmod/ui_click.wav")
 		end,
 	}
-	pick = { fx = fx, tool = tool }
+	pick = { fx = fx, tool = tool, hint = hint, eyedrop = onPick ~= nil }
 	C.placeTool = tool
 end
 
-function CL.Picking(fx) return pick ~= nil and C.placeTool == pick.tool and (fx == nil or pick.fx == fx) end
+function CL.Picking(fx, eyedrop)
+	return pick ~= nil and C.placeTool == pick.tool and (fx == nil or pick.fx == fx) and (eyedrop == nil or pick.eyedrop == eyedrop)
+end
 
 SPeditor.Hook("Think", "GMFM.CloakPick", function()
 	if pick and (C.placeTool ~= pick.tool or not C.active or not IsValid(pick.fx)) then
@@ -563,7 +574,7 @@ end)
 local HINT_BG, HINT_FG = Color(20, 20, 20, 220), Color(255, 210, 90)
 SPeditor.Hook("GMFM_ViewportOverlay", "GMFM.CloakPick", function(view, ix, iy, iw, ih)
 	if not CL.Picking() then return end
-	local text = L("cloak_pick_hint")
+	local text = L(pick.hint or "cloak_pick_hint")
 	surface.SetFont("SPeditor.Bold")
 	local w = math.min(surface.GetTextSize(text) + 30, iw - 20)
 	draw.RoundedBox(4, ix + iw / 2 - w / 2, iy + 10, w, 26, HINT_BG)
@@ -578,21 +589,28 @@ local RUNS = {
 }
 function CL.KeyRun(fx, kind)
 	if not CL.IsCloak(fx) or not RUNS[kind] then return end
-	if not CL.Target(fx) then SPeditor.Notify(L("cloak_need_target"), 1) return end
+	CL.KeyRunWith(fx, RUNS[kind], secs(), true)
+end
+
+-- the keys of a run from the playhead (also for cl_matfx.lua and cl_decals.lua): runs as RUNS,
+-- D — seconds of one transition; needTarget — only for an effect whose object is chosen
+function CL.KeyRunWith(fx, run, D, needTarget)
+	if not IsValid(fx) or not run then return end
+	if needTarget and not CL.Target(fx) then SPeditor.Notify(L("cloak_need_target"), 1) return end
 	local comp = SPeditor.Component and SPeditor.Component("saeditor")
 	local SA = comp and comp.SA
 	if not (SA and SA.SendKeyOp and SA.NextOp and SA.PushOpHistory and SA.OP) then return end
 	local uid = SA.UID(fx)
 	if uid == 0 then return end
-	local D = secs()
 	local f0 = math.Clamp(math.floor(SA.frame + 0.5), 0, math.max(SA.frames - 1, 0))
 	local was = fx:GetFxTime()
 	C.FlushQueue()
 	local id = SA.NextOp()
 	local last = -1
-	for _, p in ipairs(RUNS[kind]) do
-		local f = math.min(f0 + math.floor(p[1] * D * SA.fps + 0.5), SA.frames)
-		if f > last then
+	for _, p in ipairs(run) do
+		-- p[4]: a whole number of frames more (a key the frame before the playhead: -1)
+		local f = math.min(f0 + math.floor(p[1] * D * SA.fps + 0.5) + (p[4] or 0), SA.frames)
+		if f >= 0 and f > last then
 			last = f
 			C.SendEffectEdit(fx, { time = p[2] }, true, true)
 			SA.SendKeyOp(id, SA.OP.SET, uid, f, 0, p[3])
@@ -605,6 +623,9 @@ end
 
 -- a new invisibility on the selected object (Effects window)
 CL.lastCol = CL.lastCol or Color(255, 127, 102)
+-- an object kept hidden here (cl_matfx.lua leaves it alone)
+function CL.Hiding(o) return managed[o] == true end
+
 function CL.Spawn(style)
 	if not SPeditor.CloakStyles[style] then style = "spy" end
 	local t = C.selected
@@ -780,3 +801,14 @@ function CL.Controls(controls, ent, ctrl)
 	help:SetAutoStretchVertical(true)
 	help:SetText(L("cloak_help"))
 end
+
+-- the Effects window and the ASE find it in the list of the effects of their own kind (cl_effects.lua)
+SPeditor.Effects.RegisterKind("cloak", {
+	folder = "cloak_folder", hint = "cloak_hint", icon = "icon16/user_gray.png",
+	List = CL.List, Spawn = CL.Spawn, BaseName = CL.BaseName, Presets = CL.Presets, Controls = CL.Controls, Preview = CL.Preview,
+	-- one invisibility for another keeps its colour
+	Replace = function(ent, item)
+		local file = ent:GetFxSource() == "cloak" and ent:GetFxFile() or fileOf(CL.lastCol, true)
+		C.SendEffectEdit(ent, { src = "cloak", name = item.name, file = file }, true)
+	end,
+})

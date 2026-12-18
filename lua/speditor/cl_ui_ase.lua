@@ -548,9 +548,11 @@ function UI.BuildASE(body)
 			return
 		end
 
-		-- (fork) a spy's invisibility: how invisible, and its keys (cl_cloak.lua)
-		if C.IsEffect(ent) and ent:GetFxSource() == "cloak" and SPeditor.Cloak then
-			SPeditor.Cloak.Presets(ent, presetHeader, presetRow)
+		-- (fork) an effect of its own kind (invisibility, a change of material, a decal) has
+		-- presets of its own (cl_effects.lua: SPeditor.FxKinds)
+		local kind = C.IsEffect(ent) and SPeditor.FxKinds and SPeditor.FxKinds[ent:GetFxSource()]
+		if kind and kind.Presets then
+			kind.Presets(ent, presetHeader, presetRow)
 			return
 		end
 		if C.IsEffect(ent) then
@@ -1141,9 +1143,10 @@ function UI.BuildASE(body)
 	end
 
 	local function effectControls(ent)
-		-- (fork) a spy's invisibility has controls of its own (cl_cloak.lua)
-		if ent:GetFxSource() == "cloak" and SPeditor.Cloak then
-			SPeditor.Cloak.Controls(controls, ent, ctrl)
+		-- (fork) an effect of its own kind has controls of its own (cl_effects.lua: SPeditor.FxKinds)
+		local kind = SPeditor.FxKinds and SPeditor.FxKinds[ent:GetFxSource()]
+		if kind and kind.Controls then
+			kind.Controls(controls, ent, ctrl)
 			return
 		end
 		local live = SPeditor.Effects.IsLive(ent)
