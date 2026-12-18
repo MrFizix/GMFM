@@ -279,6 +279,10 @@ function UI.BuildASE(body)
 		m:AddOption(L("spawn_point"), function() UI.SpawnLight(0) end):SetIcon("icon16/lightbulb_off.png")
 		UI.LightKindMenu(m)
 		m:AddOption(L("eff_add"), function() UI.ToggleEffects() end):SetIcon("icon16/lightning_add.png")
+		-- (fork) the decals have a window of their own (cl_decals.lua)
+		if SPeditor.Decals and SPeditor.Decals.ToggleWindow then
+			m:AddOption(L("dec_create"), function() SPeditor.Decals.ToggleWindow() end):SetIcon("icon16/paintcan.png")
+		end
 		m:AddSpacer()
 		m:AddOption(L("rig_make"), function() C.SpawnLightRig(C.selected) end):SetIcon("icon16/lightbulb_add.png")
 		SPeditor.Components.RunMenu("create", m)

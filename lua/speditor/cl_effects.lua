@@ -92,10 +92,21 @@ function E.Files()
 			end
 		end
 	end
+	-- (fork) the particles of other mounted games (Team Fortress 2, Counter-Strike: Source…): a
+	-- game's folder name works as a path for file.Find
+	local gameOf = {}
+	for _, g in ipairs(engine.GetGames() or {}) do
+		if g.mounted and isstring(g.folder) and isstring(g.title) then
+			for _, path in ipairs(findPCF("particles/", g.folder, 1, {})) do
+				gameOf[string.lower(path)] = gameOf[string.lower(path)] or g.title
+			end
+		end
+	end
 	for _, path in ipairs(findPCF("particles/", "GAME", 1, {})) do
 		local low = string.lower(path)
+		local addon = not st[low] and addonOf[low] or nil
 		out[#out + 1] = { path = path, name = string.StripExtension(string.sub(path, 11)), stock = st[low] or false,
-			addon = not st[low] and addonOf[low] or nil }
+			addon = addon, game = not st[low] and not addon and gameOf[low] or nil }
 	end
 	table.sort(out, function(a, b)
 		if a.stock ~= b.stock then return a.stock end

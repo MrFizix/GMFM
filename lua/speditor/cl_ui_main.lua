@@ -806,6 +806,10 @@ function UI.Open()
 		cr:AddOption(L("spawn_point"), function() UI.SpawnLight(0) end)
 		UI.LightKindMenu(cr)
 		cr:AddOption(L("eff_add"), function() UI.ToggleEffects() end)
+		-- (fork) the decals have a window of their own (cl_decals.lua)
+		if SPeditor.Decals and SPeditor.Decals.ToggleWindow then
+			cr:AddOption(L("dec_create"), function() SPeditor.Decals.ToggleWindow() end)
+		end
 		cr:AddOption(L("rig_make"), function() C.SpawnLightRig(C.selected) end)
 		SPeditor.Components.RunMenu("create", cr)
 		m:AddSpacer()

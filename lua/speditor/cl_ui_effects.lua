@@ -65,7 +65,7 @@ local function itemsOfFile(f)
 	local names, part = Fx.Systems(f.path)
 	for _, name in ipairs(names) do
 		out[#out + 1] = { src = "pcf", name = name, file = f.path, title = name,
-			where = (f.addon and (f.addon .. " / ") or "") .. f.name .. (part[name] and ("  ·  " .. L("effb_part")) or "") }
+			where = ((f.addon or f.game) and ((f.addon or f.game) .. " / ") or "") .. f.name .. (part[name] and ("  ·  " .. L("effb_part")) or "") }
 	end
 	return out
 end
@@ -285,7 +285,7 @@ function UI.BuildEffects()
 
 	local nAddon = 0
 	for _, f in ipairs(files) do
-		if not f.stock then nAddon = nAddon + 1 end
+		if not f.stock and not f.game then nAddon = nAddon + 1 end
 	end
 	if nAddon > 0 then
 		local addons = tree:AddNode(string.format("%s (%d)", L("effb_pcf_addons"), nAddon), "icon16/folder_brick.png")
@@ -318,7 +318,7 @@ function UI.BuildEffects()
 			end
 		end
 		for _, f in ipairs(files) do
-			if not f.stock and not f.addon then
+			if not f.stock and not f.addon and not f.game then
 				local n = addons:AddNode(f.name, "icon16/page_white_lightning.png")
 				UI.NodeColor(n, COL.TEXT)
 				n.DoClick = function() choose(itemsOfFile(f), false) end
@@ -326,7 +326,56 @@ function UI.BuildEffects()
 		end
 		addons.DoClick = function()
 			addons:SetExpanded(true)
-			choose(allOf(false), false)
+			local out = {}
+			for _, f in ipairs(files) do
+				if not f.stock and not f.game then
+					for _, it in ipairs(itemsOfFile(f)) do out[#out + 1] = it end
+				end
+			end
+			choose(out, false)
+		end
+	end
+
+	-- (fork) the particles of other mounted games, a folder per game
+	local byGame, gameOrder = {}, {}
+	for _, f in ipairs(files) do
+		if f.game then
+			if not byGame[f.game] then
+				byGame[f.game] = {}
+				gameOrder[#gameOrder + 1] = f.game
+			end
+			table.insert(byGame[f.game], f)
+		end
+	end
+	if #gameOrder > 0 then
+		table.sort(gameOrder)
+		local games = tree:AddNode(L("effb_pcf_games"), "icon16/folder_brick.png")
+		UI.NodeColor(games, COL.ORANGE)
+		for _, title in ipairs(gameOrder) do
+			local gn = games:AddNode(string.format("%s (%d)", title, #byGame[title]), "icon16/controller.png")
+			UI.NodeColor(gn, COL.TEXT)
+			for _, f in ipairs(byGame[title]) do
+				local n = gn:AddNode(f.name, "icon16/page_white_lightning.png")
+				UI.NodeColor(n, COL.TEXT)
+				n.DoClick = function() choose(itemsOfFile(f), false) end
+			end
+			gn.DoClick = function()
+				local out = {}
+				for _, f in ipairs(byGame[title]) do
+					for _, it in ipairs(itemsOfFile(f)) do out[#out + 1] = it end
+				end
+				choose(out, false)
+			end
+		end
+		games.DoClick = function()
+			games:SetExpanded(true)
+			local out = {}
+			for _, title in ipairs(gameOrder) do
+				for _, f in ipairs(byGame[title]) do
+					for _, it in ipairs(itemsOfFile(f)) do out[#out + 1] = it end
+				end
+			end
+			choose(out, false)
 		end
 	end
 

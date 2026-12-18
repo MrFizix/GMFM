@@ -54,9 +54,13 @@ Poser tools instead of GM:FM's sliders for the eyes and the face:
   shader cannot cloak (the eyes and teeth of other models) are left out past the middle. It shows in the
   viewports and on the render; in the editor a selected invisible object stays faintly visible, so
   it can be found. Saved with the scene (`lua/speditor/cl_cloak.lua`);
-- **decals** — Effects → **Decals**: blood, yellow blood, bullet holes (concrete, metal, wood,
-  glass, a big one), scorch marks, a crater, paint, beer, droppings, cuts — the game's own decals.
-  A double click on a kind, then each click on a surface in the viewport puts one (Esc — done).
+- **decals** — Create → **Create decals…** (or + in the Animation Set Editor) opens the window
+  **Decals**, built like the Effects window: "Common" (blood, bullet holes, scorch, paint…), every
+  decal set of the game (`scripts/decals_subrect.txt`, a random variant each time) and every decal
+  material, folder by folder (`materials/decals`), and apart: the decals of each addon and of each
+  other mounted game (Team Fortress 2, Portal 2, Left 4 Dead, Black Mesa…), with a search and a
+  picture of the chosen one. (The Effects window likewise lists **Particles of other games**, a
+  folder per mounted game.) A double click (or "Put with clicks"), then each click on a surface in the viewport puts one (Esc — done).
   On the map it lies on the wall or floor; on a body or a prop it holds to the bone it lies on and
   bends with it. Each decal is an effect of the scene: it lies where the arrow of its effect meets
   a surface (drag the effect to move it, or "Put it again with a click…"; turning it with the
