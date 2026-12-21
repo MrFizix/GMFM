@@ -75,6 +75,8 @@ local function state(ent)
 	local len = ent:GetFxLength()
 	return {
 		pos = pos, ang = ang, len = len,
+		-- (fork) the point of a curve moves with its handles (cl_curves.lua)
+		whole = ent:GetFxSource() == "curvept",
 		p1 = not mounted(ent) and pos or nil,
 		p2 = len > 0 and pos + ang:Forward() * len or nil,
 	}
@@ -106,7 +108,7 @@ local function solve(st, which, p)
 		local v = p - st.pos
 		return { pos = st.pos, ang = turnTo(st.ang, v), len = math.Clamp(v:Length(), MIN_LEN, maxLen()) }
 	end
-	if not st.p2 then return { pos = p, ang = st.ang, len = st.len } end
+	if not st.p2 or st.whole then return { pos = p, ang = st.ang, len = st.len } end
 	local v = st.p2 - p
 	return { pos = p, ang = turnTo(st.ang, v), len = math.Clamp(v:Length(), MIN_LEN, maxLen()) }
 end

@@ -20,7 +20,13 @@ local function kindOf(ent)
 	if S.IsLight(ent) then return "light" end
 	if S.IsCamera(ent) then return "camera" end
 	-- (fork) decals count apart: a wall shot through holds many of them (cl_decals.lua)
-	if S.IsEffect(ent) then return ent:GetFxSource() == "decal" and "decal" or "effect" end
+	if S.IsEffect(ent) then
+		local src = ent:GetFxSource()
+		if src == "decal" then return "decal" end
+		-- (fork) curves and their points count apart too (cl_curves.lua)
+		if src == "curve" or src == "curvept" then return "curve" end
+		return "effect"
+	end
 	return "prop"
 end
 
@@ -30,6 +36,7 @@ local LIMITS = {
 	camera = function() return Cfg.MaxCameras end,
 	effect = function() return Cfg.MaxEffects end,
 	decal  = function() return Cfg.MaxDecals or 256 end,
+	curve  = function() return 512 end,
 }
 
 ---------------------------------------------------------------------
@@ -1569,6 +1576,8 @@ end
 function S.SpawnEffect(ply, d)
 	if d.src == "decal" then
 		if S.AtLimit(ply, "decal") then return nil, "#err_limit_decal" end
+	elseif d.src == "curve" or d.src == "curvept" then
+		if S.AtLimit(ply, "curve") then return nil, "#err_limit_effect" end
 	elseif S.AtLimit(ply, "effect") then return nil, "#err_limit_effect" end
 	if not SPeditor.CleanEffect(d) then return nil, "#err_effect_name" end
 	local ent = ents.Create("speditor_effect")
@@ -1580,7 +1589,8 @@ function S.SpawnEffect(ply, d)
 	S.Track(ply, ent)
 	-- (fork) a decal put on an object of the scene sticks to it: attached to the bone it lies on
 	-- (cl_decals.lua); a loaded scene or a copy brings its attachment by itself
-	if ent:GetFxSource() == "decal" and d.stick ~= nil then
+	-- (fork) the point of a curve likewise sticks to its curve (cl_curves.lua)
+	if (ent:GetFxSource() == "decal" or ent:GetFxSource() == "curvept") and d.stick ~= nil then
 		local par = S.FindUID(ply, math.floor(SPeditor.Num(d.stick, 0)))
 		if IsValid(par) and par ~= ent then S.Attach(ent, par, math.floor(SPeditor.Num(d.bone, -1))) end
 	end
@@ -2048,6 +2058,46 @@ S.Receive("Duplicate", function(ply)
 	local ik = ent.SPeditor_IK
 	if ik and IsValid(ik.target) then S.SetIKTarget(copy, ik.bone, ik.target) end
 	S.SendSpawned(ply, copy)
+end)
+
+-- (fork) the copies of a curve's array made objects of their own (cl_curves.lua): the object,
+-- and for every copy the place and turn of its root; each copy is attached to the curve
+S.Receive("CurveRealize", function(ply)
+	local curve = S.ReadOwned(ply)
+	local src = S.ReadOwned(ply)
+	local n = net.ReadUInt(7)
+	local places = {}
+	for i = 1, math.min(n, 64) do places[i] = { SPeditor.ReadVecF(), SPeditor.ReadAngF() } end
+	if not (S.IsEffect(curve) and curve:GetFxSource() == "curve" and IsValid(src)) or src == curve then return end
+	-- a light or an effect is copied as itself (a copy of a light shines); not a camera, not a curve
+	if S.IsCamera(src) or (S.IsEffect(src) and (src:GetFxSource() == "curve" or src:GetFxSource() == "curvept")) then return end
+	local skin, groups, pose, look
+	if not S.IsAux(src) then
+		skin, groups = S.CaptureAppearance(src)
+		pose, look = S.CapturePose(src), S.CaptureLook(src)
+	end
+	for _, p in ipairs(places) do
+		if not (SPeditor.ValidVec(p[1]) and SPeditor.ValidAng(p[2])) then break end
+		local copy, err
+		if S.IsLight(src) then
+			local d = S.LightData(src, p[1])
+			d.ang = p[2]
+			copy, err = S.SpawnLight(ply, d)
+		elseif S.IsEffect(src) then
+			local d = S.EffectData(src, p[1])
+			d.ang = p[2]
+			copy, err = S.SpawnEffect(ply, d)
+		else
+			copy, err = S.SpawnWithState(ply, src:GetModel(), p[1], p[2], skin, groups, pose, src.SPeditor_Scale, look)
+		end
+		if not copy then
+			S.Notice(ply, err or "#err_create", 1)
+			break
+		end
+		-- no Spawned message: the copies are the curve's, the selection stays where it is and they
+		-- are not steps of the history (the curve makes and removes them)
+		S.Attach(copy, curve, -1)
+	end
 end)
 
 S.Receive("Transform", function(ply)

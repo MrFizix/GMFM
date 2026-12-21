@@ -283,6 +283,8 @@ function UI.BuildASE(body)
 		if SPeditor.Decals and SPeditor.Decals.ToggleWindow then
 			m:AddOption(L("dec_create"), function() SPeditor.Decals.ToggleWindow() end):SetIcon("icon16/paintcan.png")
 		end
+		-- (fork) curves and arrays along them (cl_curves.lua)
+		if SPeditor.Curves and SPeditor.Curves.AddMenu then SPeditor.Curves.AddMenu(m) end
 		m:AddSpacer()
 		m:AddOption(L("rig_make"), function() C.SpawnLightRig(C.selected) end):SetIcon("icon16/lightbulb_add.png")
 		SPeditor.Components.RunMenu("create", m)
@@ -1671,6 +1673,12 @@ function UI.BuildASE(body)
 				end
 			end
 			node.DoClick = function()
+				-- (fork) a tool waiting for an object (the object of an array, of an invisibility…)
+				-- takes the one clicked in the list instead of selecting it
+				if C.placeTool and C.placeTool.takeObject then
+					C.placeTool.takeObject(ent)
+					return
+				end
 				-- Shift / Ctrl + click: add to / remove from the selection
 				if C.Keys.ClickAny(C.MULTI_CLICK) then
 					C.ToggleMulti(ent)
@@ -1681,6 +1689,38 @@ function UI.BuildASE(body)
 			node.DoRightClick = function()
 				setScope(ent, "all")
 				objectMenu(obj)
+			end
+
+			-- (fork) a curve has its own icon, and its points inside it (cl_curves.lua)
+			-- (fork) an effect of its own kind shows its own icon (a decal, a change of material, an
+			-- invisibility: cl_effects.lua, SPeditor.FxKinds)
+			local kind = C.IsEffect(ent) and SPeditor.FxKinds and SPeditor.FxKinds[ent:GetFxSource()]
+			if kind and kind.icon then node:SetIcon(kind.icon) end
+			local CV = SPeditor.Curves
+			if CV and CV.IsCurve(ent) then
+				node:SetIcon("icon16/chart_curve.png")
+				for _, pt in ipairs(CV.Points(ent)) do
+					local child = node:AddNode(CV.BaseName(pt), "icon16/bullet_orange.png")
+					UI.NodeColor(child, COL.TEXT)
+					nodesByEnt[pt] = child
+					if IsValid(child.Label) then
+						local cpaint = child.Label.Paint
+						child.Label.Paint = function(s, w, h)
+							if C.selected ~= pt then return cpaint(s, w, h) end
+							local c = selectionColor()
+							surface.SetDrawColor(c.r, c.g, c.b, 255)
+							surface.DrawRect(0, 0, w, h)
+							surface.SetDrawColor(255, 255, 255, 170)
+							surface.DrawRect(0, 0, 2, h)
+						end
+					end
+					child.DoClick = function() setScope(pt, "all") end
+					child.DoRightClick = function() setScope(pt, "all") end
+					if pt == cur.ent then
+						node:SetExpanded(true)
+						tree:SetSelectedItem(child)
+					end
+				end
 			end
 
 			local mode = UI.AseTreeMode()
@@ -1706,7 +1746,9 @@ function UI.BuildASE(body)
 			end
 		end
 		for _, obj in ipairs(C.BuildEntityList()) do
-			if IsValid(obj.ent) and (q == "" or string.find(string.lower(obj.name), q, 1, true)) then
+			-- (fork) a curve is one object in the list: its points are taken in the viewport (cl_curves.lua)
+			local isPoint = C.IsEffect(obj.ent) and obj.ent:GetFxSource() == "curvept"
+			if IsValid(obj.ent) and not isPoint and (q == "" or string.find(string.lower(obj.name), q, 1, true)) then
 				local ok, err = pcall(addObject, obj)
 				if not ok then ErrorNoHalt("[GM:FM] tree: " .. tostring(obj.name) .. ": " .. tostring(err) .. "\n") end
 			end

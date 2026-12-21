@@ -528,16 +528,35 @@ CL.SetTarget = setTarget
 -- object (cl_matfx.lua): hint — the string of the hint over the viewport; onPick(object) — what
 -- the click does instead of making it the effect's object (the matfx eyedropper)
 local pick
-function CL.PickTarget(fx, hint, onPick)
+-- accept(e): which objects can be taken (by default: models only, not lights, cameras, effects).
+-- The object can also be taken with a click in the list of objects (tool.takeObject, cl_ui_ase.lua).
+function CL.PickTarget(fx, hint, onPick, accept)
 	if not (IsValid(fx) and fx.GetFxSource and SPeditor.TargetEffects[fx:GetFxSource()]) then return end
+	accept = accept or function(e) return not C.IsAux(e) end
 	local tool
+	local function take(e)
+		C.placeTool = nil
+		pick = nil
+		if not IsValid(fx) then return end
+		if not IsValid(e) or e == fx or not accept(e) then
+			SPeditor.Notify(L("cloak_pick_bad"), 1)
+			return
+		end
+		if onPick then
+			onPick(e)
+		else
+			setTarget(fx, e:GetNW2Int("SPeditor_UID", 0), fx:GetFxSource() == "matfx" and "matfx target" or nil)
+		end
+		surface.PlaySound("garrysmod/ui_click.wav")
+	end
 	tool = {
+		takeObject = take,
 		click = function()
 			C.placeTool = nil
 			pick = nil
 			if not IsValid(fx) then return end
 			local e = C.PickEntity()
-			if not IsValid(e) or C.IsAux(e) then
+			if not IsValid(e) or e == fx or not accept(e) then
 				SPeditor.Notify(L("cloak_pick_bad"), 1)
 				return
 			end

@@ -1,93 +1,94 @@
 ### <img align="left" width="104" height="104" hspace="14" src="materials/speditor/icon128.png" alt="GM:FM"> GM:FM — Garry's Mod Filmmaker
 
-Scenes, animation and film inside Garry's Mod — close to a full port of Source Filmmaker.
-Called SPeditor until b0.1.
+Сцены, анимация и кино внутри Garry's Mod — почти полный порт Source Filmmaker.
+До b0.1 назывался SPeditor.
 
 [![Steam Workshop](https://img.shields.io/endpoint.svg?url=https%3A%2F%2Fshieldsio-steam-workshop.jross.me%2F3817852435%2Fsubscriptions-text)](https://steamcommunity.com/sharedfiles/filedetails/?id=3817852435)
 
 <br clear="left">
 
-## This fork: Garry's Mod's own Poser tools in the Animation Set Editor
+## Этот форк: инструменты самого Garry's Mod и новые эффекты
 
-In this fork the control column of the Animation Set Editor shows the panels of Garry's Mod's own
-Poser tools instead of GM:FM's sliders for the eyes and the face:
+Форк [DikiyChuvak/GMFM](https://github.com/DikiyChuvak/GMFM). В колонке настроек редактора набора
+анимаций (ASE) вместо ползунков GM:FM для глаз и лица — панели родных инструментов Garry's Mod, и к
+ним добавлены новые инструменты для сцен.
 
-- **Face Poser** — the tool's presets (the same `settings/presets/face` files as Sandbox), the quick
-  faces, Flex Scale (−5…5), Randomize, the quick filter, and the flex groups with their own
-  Randomize / Clear;
-- **Eye Poser** — the 2D pad, Strabismus, eye size (`r_eyesize`), "Make eyes look at a specific
-  point" (a click in the viewport), "Make eyes look at you" and "Reset eye position";
-- **Finger Poser** — with the whole model selected, choose the hand with the Right / Left hand
-  buttons (a selected hand bone shows its own hand): the tool's presets
-  (`settings/presets/finger`), the hand picture with its joints and Restrict Axis (GM:FM's curl
-  slider stays);
-- **Inflator** — a click (or a held click) on a body part in the viewport makes it bigger,
-  Shift + click smaller, as the tool gun's left / right click; and resetting every scale;
-- **the points of an effect** — an effect with a Length (a tracer, a beam) shows its two points in
-  the viewport: 1 where it starts, 2 where it goes. Drag one with the mouse and only it moves —
-  the other stays, the turn and the Length follow (the gizmo still moves both). Or put a point
-  where you click, as with the tool gun: "Put point 1 / point 2 with a click" in the effect's
-  controls (`lua/speditor/cl_fxpoints.lua`);
-- **adding a scene to the current one** — Scene page → **Add to current** (or a right click on a
-  scene in the list). Loading replaces the scene; this keeps it and adds the objects of the other
-  one where they were saved, with their attachments and their animation: keys, procedural motion,
-  sounds, bookmarks, tracks and map movers. When the two scenes have different frame rates, the
-  added keys are moved to the current one, and the timeline grows if the added scene is longer.
-  The camera cuts, the FX clips of the timeline, the frame rate, the work camera and the
-  environment stay the current scene's (cuts and FX clips come from the added scene only when the
-  current one has none). The added objects come selected, to be moved together; the whole merge is
-  one undo step (`lua/speditor/cl_scenemerge.lua`; the server part is in `sv_persistence.lua` and
-  `saeditor/sv_saeditor.lua`);
-- **a spy's invisibility** — Effects → **Spy invisibility**: the spy cloak of Team Fortress 2 on
-  any object. It is the cloak built into the engine's model shader (VertexLitGeneric:
-  `$cloakfactor`, `$cloakcolortint`, `$refractamount`), put on copies of the object's materials:
-  the object turns into a tinted silhouette through which the scene behind is seen, bent, and
-  then it is gone. Select the object first (or choose it later with "Choose the object with a
-  click…"); its worn clothes vanish with it, and with "With the objects attached to it" also the
-  props attached to it. Three styles: Spy cloak, Cloak with flicker, Cloak with a glow; the tint
-  from the swatches (the spy's red and blue first) or "Another colour…".
-  **Invisibility** (0…1) is how far it is gone — key it as any slider, or with the buttons
-  "Vanish / Appear / Flicker from this frame", which put the keys from the playhead for the
-  **Transition** time. **Refraction** sets how strongly the scene behind is bent (1 — as the
-  spy's). Team Fortress 2 models vanish whole, their eyes included: the proxies their materials
-  drive the cloak with (`spy_invis`, built into the game) are left off the copies. Parts the
-  shader cannot cloak (the eyes and teeth of other models) are left out past the middle. It shows in the
-  viewports and on the render; in the editor a selected invisible object stays faintly visible, so
-  it can be found. Saved with the scene (`lua/speditor/cl_cloak.lua`);
-- **decals** — Create → **Create decals…** (or + in the Animation Set Editor) opens the window
-  **Decals**, built like the Effects window: "Common" (blood, bullet holes, scorch, paint…), every
-  decal set of the game (`scripts/decals_subrect.txt`, a random variant each time) and every decal
-  material, folder by folder (`materials/decals`), and apart: the decals of each addon and of each
-  other mounted game (Team Fortress 2, Portal 2, Left 4 Dead, Black Mesa…), with a search and a
-  picture of the chosen one. (The Effects window likewise lists **Particles of other games**, a
-  folder per mounted game.) A double click (or "Put with clicks"), then each click on a surface in the viewport puts one (Esc — done).
-  On the map it lies on the wall or floor; on a body or a prop it holds to the bone it lies on and
-  bends with it. Each decal is an effect of the scene: it lies where the arrow of its effect meets
-  a surface (drag the effect to move it, or "Put it again with a click…"; turning it with the
-  gizmo turns a decal on the map; one on a body keeps its turn — the game cannot turn those), **Size** scales it,
-  "Another variant" takes another picture of the same kind, and "Appear / Vanish from this frame"
-  key when it is there. In a scene with animation a new decal appears at the playhead. The game's
-  decals are drawn by the engine, so they show in the viewports and on the render, lit by the map;
-  saved with the scene (`lua/speditor/cl_decals.lua`; up to 256 decals, apart from the effects);
-- **change of material** — Effects → **Change of material**: an object goes over from its own
-  material to another one — **From the feet up**, **From the head down**, **Along the arrow of the
-  effect** or **Dissolve** — with a glowing edge where the new material comes. Select the object
-  first (or choose it with a click); its worn clothes change with it, and with "With the objects
-  attached to it" the props attached to it. The new material comes from a window of the game's
-  materials (those of the sandbox's Material tool and more), any material by its path, or "Take it
-  from an object with a click…". **Change** (0…1) is how far it has gone — key it, or use
-  "Change / Change back from this frame" for the **Transition** time; the colour and width of the
-  edge are set apart. An opaque new material (chrome, metal, brick) is drawn over the object, which
-  keeps its shadow; one that lets light through (glass, a force field, the wireframe) replaces it.
-  It shows in the viewports and on the render; saved with the scene (`lua/speditor/cl_matfx.lua`).
+### Инструменты Garry's Mod в ASE
 
-Every change goes through the editor as before: one undo step, and with auto key on, a key on the
-timeline. The texts are GMod's own (`#tool.faceposer.*`, …), so they are in the game's language.
-The panels are drawn in the editor's theme (its skin, colours and fonts, as GM:FM's own sections),
-and follow a change of the theme.
-The SFM sliders come back by unticking **⚙ (the ASE gear) → GMod tools instead of sliders**, or
-with the console variable `gmfm_gmod_posers 0` (1 — the GMod tools, the default). The code is in
-`lua/speditor/cl_gmodposers.lua`.
+- **Face Poser** — пресеты инструмента (те же файлы `settings/presets/face`, что в Sandbox), быстрые
+  лица, Flex Scale (−5…5), Randomize, быстрый фильтр и группы мимики со своими Randomize / Clear;
+- **Eye Poser** — 2D-площадка, косоглазие, размер глаз (`r_eyesize`), «смотреть в точку» (щелчок во
+  вьюпорте), «смотреть на вас» и сброс взгляда;
+- **Finger Poser** — при выделенной модели целиком рука выбирается кнопками «Правая / Левая» (у
+  выделенной кости руки — её рука): пресеты инструмента (`settings/presets/finger`), картинка руки с
+  суставами и ограничение осей (ползунок сгиба GM:FM остаётся);
+- **Inflator** — щелчок (или удержание) по части тела во вьюпорте увеличивает её, Shift + щелчок —
+  уменьшает, как левая / правая кнопка тулгана; и сброс всех размеров.
+
+Тексты панелей — самого GMod (`#tool.faceposer.*` …), поэтому они на языке игры. Панели рисуются в
+теме редактора и меняются вместе с ней. Ползунки SFM возвращаются снятием галочки **⚙ (шестерёнка
+ASE) → Инструменты GMod вместо ползунков** или переменной `gmfm_gmod_posers 0` (1 — инструменты
+GMod, по умолчанию). Код — `lua/speditor/cl_gmodposers.lua`.
+
+### Новое
+
+- **Точки эффекта мышкой** — у эффекта с длиной (трассер, луч) во вьюпорте видны две точки: 1 —
+  откуда он идёт, 2 — куда. Тянешь одну — двигается только она, вторая остаётся на месте, поворот и
+  длина подстраиваются (гизмо двигает обе). Или «Поставить точку 1 / 2 щелчком», как тулганом
+  (`lua/speditor/cl_fxpoints.lua`).
+- **Добавить сцену к текущей** — страница «Сцена» → **Добавить к текущей** (или правый щелчок по
+  сцене). Объекты другой сцены добавляются туда, где были сохранены, с прикреплениями и анимацией:
+  ключами, процедурным движением, звуками, закладками, дорожками. При разной частоте кадров ключи
+  пересчитываются, таймлайн удлиняется, если добавленная сцена длиннее. Склейки, FX-клипы, частота
+  кадров, рабочая камера и окружение остаются от текущей сцены. Добавленные объекты выделены, всё
+  слияние — один шаг отмены (`lua/speditor/cl_scenemerge.lua`).
+- **Маскировка шпиона** — Эффекты → **Невидимость шпиона**: маскировка из Team Fortress 2 на любом
+  объекте, встроенным в движок шейдером модели (`$cloakfactor`, `$cloakcolortint`,
+  `$refractamount`): объект становится цветным силуэтом, сквозь который преломляется сцена, и
+  исчезает. Объект выбирается выделением или щелчком; надетая одежда исчезает вместе с ним, а с
+  «Вместе с прикреплёнными» — и прикреплённые предметы. Стили: маскировка шпиона, с мерцанием, со
+  свечением; цвет — из образцов (красный и синий шпиона) или любой. **Невидимость** (0…1) ставится
+  ключами или кнопками «Исчезнуть / Появиться / Мигнуть с этого кадра»; **Преломление** — сила
+  искажения. Модели TF2 исчезают целиком, вместе с глазами. Видна во вьюпортах и на рендере,
+  сохраняется со сценой (`lua/speditor/cl_cloak.lua`).
+- **Декали** — Создать → **Создать декали…** (или «+» в ASE) открывает окно **Декали**, устроенное как
+  окно эффектов: «Основные» (кровь, дыры от пуль, копоть, краска…), все наборы декалей игры
+  (`scripts/decals_subrect.txt`, каждый раз случайный вариант), все материалы декалей по папкам, а
+  также отдельно — декали каждого аддона и каждой подключённой игры (Team Fortress 2, Portal 2, Left
+  4 Dead, Black Mesa…); поиск и картинка выбранной. Двойной щелчок, затем каждый щелчок по
+  поверхности во вьюпорте ставит декаль (Esc — готово). На карте декаль лежит на стене или полу и
+  поворачивается гизмо; на теле или предмете держится за кость и изгибается вместе с ним (такую
+  повернуть нельзя — игра этого не умеет). **Размер**, «Другой вариант» (меняет картинку той же
+  декали), «Появиться / Исчезнуть с этого кадра»; в сцене с анимацией новая декаль появляется с
+  текущего кадра. Видна во вьюпортах и на рендере, сохраняется со сценой
+  (`lua/speditor/cl_decals.lua`, до 256 декалей отдельно от эффектов).
+- **Частицы других игр** — в окне эффектов раздел «Частицы других игр», по папке на каждую
+  подключённую игру.
+- **Смена материала** — Эффекты → **Смена материала**: объект переходит со своего материала на другой
+  — **снизу вверх**, **сверху вниз**, **по стрелке эффекта** или **растворением** — со светящейся
+  кромкой. Новый материал — из окна с материалами игры, по пути или «Взять с объекта щелчком…».
+  **Переход** (0…1) ставится ключами или кнопками «Сменить / Вернуть с этого кадра»; цвет и ширина
+  кромки настраиваются. Непрозрачный материал (хром, металл, кирпич) рисуется поверх объекта, и тень
+  остаётся; пропускающий свет (стекло, силовое поле, каркас) заменяет старый полностью. Видна во
+  вьюпортах и на рендере, сохраняется со сценой (`lua/speditor/cl_matfx.lua`).
+- **Кривые и массив по ним**, как в Blender — Создать → **Кривая**: круг, линия, дуга, квадрат, волна,
+  спираль или **Нарисовать щелчками…** (каждый щелчок по поверхности добавляет точку, Esc — готово).
+  Кривая — один объект в списке со своим значком, её точки — внутри неё. Точки Безье с ручками:
+  точку двигает гизмо, ручку тянешь мышкой (вторая зеркальна), есть «Ручки», «Сгладить точку»,
+  «Добавить точку после этой»; точки ставятся на ключи, поэтому кривая может двигаться. У кривой:
+  **Замкнутая**, **Добавить точки щелчками…**, **Видна на рендере** с толщиной и цветом (тогда она
+  рисуется линией). **Массив по кривой**: объект выбирается щелчком во вьюпорте или в списке
+  объектов, либо **Выбрать из списка…** (модель, свет или эффект); число **копий**, **Поворачивать
+  по кривой**, **Сдвиг по кривой** (на ключах копии едут вдоль кривой). **Одинаково** — копии
+  повторяют объект (позу, лицо, материал), редактируется только он; **Каждую отдельно** — копии
+  становятся объектами сцены и меняются по одной (обратное переключение их убирает). Копии стоят на
+  кривой так же, как объект на полу. Копии света и эффектов всегда настоящие объекты (нарисованный
+  свет не светит), в режиме «Одинаково» они повторяют исходный. Сохраняется со сценой
+  (`lua/speditor/cl_curves.lua`).
+- **Значки** — у декали, смены материала, маскировки и кривой в списке объектов свои значки.
+
+Каждое изменение проходит через редактор как обычно: один шаг отмены, а с автоключом — ключ на
+таймлайне.
 
 ## About GM:FM
 

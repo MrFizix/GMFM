@@ -79,6 +79,7 @@ SPeditor.Net = {
 	ShadowCtl     = "SPeditor_ShadowCtl",
 	ViewPos       = "SPeditor_ViewPos",
 	EffectSpawn   = "SPeditor_EffectSpawn",
+	CurveRealize  = "SPeditor_CurveRealize",   -- (fork) the copies of a curve's array made objects
 	EffectEdit    = "SPeditor_EffectEdit",
 	AdoptList     = "SPeditor_AdoptList",
 	AdoptListData = "SPeditor_AdoptListData",
@@ -147,9 +148,9 @@ SPeditor.CameraFields = {
 --   lua  — an effect started with util.Effect (engine and Lua effects, addons included).
 -- The last two play by themselves and cannot be stopped: they are started over, not frozen.
 -- key — field name in state tables, nw — NetworkVar name of the entity.
-SPeditor.EffectSources = { pcf = true, tool = true, lua = true, cloak = true, decal = true, matfx = true }
+SPeditor.EffectSources = { pcf = true, tool = true, lua = true, cloak = true, decal = true, matfx = true, curve = true, curvept = true }
 -- (fork) the effects that act on an object of the scene, kept by its UID in SPeditor_FxOn
-SPeditor.TargetEffects = { cloak = true, matfx = true }
+SPeditor.TargetEffects = { cloak = true, matfx = true, curve = true }
 
 -- (fork) cloak — a spy's invisibility on an object of the scene (cl_cloak.lua). It is no particle
 -- effect: the object it hides is SPeditor_FxOn (its UID), the name is the style, the moment
@@ -186,6 +187,24 @@ end
 -- FxScale the width of the edge, and the file "material|R G B E W": the material, the colour of
 -- the glowing edge, E = 1 — the edge glows, W = 1 — the objects attached to it change too.
 SPeditor.MatFxStyles = { up = true, down = true, arrow = true, fade = true }
+-- (fork) curve (cl_curves.lua): a Bezier curve whose points are effects "curvept" attached to it
+-- (FxFile of a point: its number on the curve; its turn: the tangent; FxLength: the handles). The
+-- curve's FxName is the shape it was made as, FxFile "closed count align mode thick R G B": closed
+-- 0/1, the number of copies of its array, the copies turned along it 0/1, mode s — the copies
+-- repeat the object, e — they are objects of their own, the thickness of its line in the render (0
+-- — not drawn) and its colour. Its object (the array's) is SPeditor_FxOn; FxTime shifts the copies
+-- along it (0…1).
+SPeditor.CurveStyles = { circle = true, line = true, arc = true, square = true, wave = true, spiral = true, custom = true }
+SPeditor.CurveDefault = "0 0 1 s 0 255 255 255"
+function SPeditor.CleanCurveFile(s)
+	if type(s) ~= "string" then return SPeditor.CurveDefault end
+	local c, n, a, m, t, r, g, b = string.match(s, "^([01]) (%d+) ([01]) ([se]) ([%d%.]+) (%d+) (%d+) (%d+)$")
+	if not c then return SPeditor.CurveDefault end
+	n, t = math.Clamp(tonumber(n) or 0, 0, 64), math.Clamp(tonumber(t) or 0, 0, 20)
+	r, g, b = math.Clamp(tonumber(r), 0, 255), math.Clamp(tonumber(g), 0, 255), math.Clamp(tonumber(b), 0, 255)
+	return string.format("%s %d %s %s %s %d %d %d", c, n, a, m, string.format("%.2f", t), r, g, b)
+end
+
 SPeditor.MatFxDefault = "models/shiny|255 190 90 1 1"
 function SPeditor.CleanMatFxFile(s)
 	if type(s) ~= "string" then return SPeditor.MatFxDefault end
@@ -219,6 +238,14 @@ function SPeditor.CleanEffect(d)
 	if src == "matfx" then
 		if not SPeditor.MatFxStyles[name] then return nil end
 		return { src = src, name = name, file = SPeditor.CleanMatFxFile(path) }
+	end
+	if src == "curve" then
+		if not SPeditor.CurveStyles[name] then return nil end
+		return { src = src, name = name, file = SPeditor.CleanCurveFile(path) }
+	end
+	if src == "curvept" then
+		local i = type(path) == "string" and string.match(path, "^%d%d?%d?%d?$") or "0"
+		return { src = src, name = "pt", file = i }
 	end
 	if src ~= "pcf" or type(path) ~= "string" then path = "" end
 	if path ~= "" then

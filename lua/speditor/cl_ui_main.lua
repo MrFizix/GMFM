@@ -810,6 +810,8 @@ function UI.Open()
 		if SPeditor.Decals and SPeditor.Decals.ToggleWindow then
 			cr:AddOption(L("dec_create"), function() SPeditor.Decals.ToggleWindow() end)
 		end
+		-- (fork) curves and arrays along them (cl_curves.lua)
+		if SPeditor.Curves and SPeditor.Curves.AddMenu then SPeditor.Curves.AddMenu(cr) end
 		cr:AddOption(L("rig_make"), function() C.SpawnLightRig(C.selected) end)
 		SPeditor.Components.RunMenu("create", cr)
 		m:AddSpacer()
