@@ -64,6 +64,10 @@ local function withMeta(ent, d)
 	d.pac    = S.PACSave and S.PACSave(ent) or nil      -- PAC3 outfits (sv_pac.lua)
 	d.hidden = ent:GetNW2Bool("SPeditor_Hidden", false)
 	d.locked = ent:GetNW2Bool("SPeditor_Locked", false)
+	d.ownEye = true      -- (fork) a worn object is hidden by its own flag, not by its wearer's
+	local hidein = ent:GetNW2Int("SPeditor_HideIn", 0)
+	d.hidein = hidein ~= 0 and hidein or nil      -- (fork) hidden only in the viewports / the render
+	d.ctrFollow = ent:GetNW2Bool("SPeditor_CtrFollow", false) or nil      -- (fork) the centre goes with the skeleton
 	return d
 end
 
@@ -143,6 +147,7 @@ local function serializeBase(ent)
 			scale      = ent.SPeditor_Scale,
 			look       = S.CaptureLook(ent),
 			pose       = S.CapturePose(ent),
+			nophys     = S.NoPhysics(ent) or nil,      -- (fork)
 			dupemods   = captureModifiers(ent),
 	})
 end
@@ -198,7 +203,7 @@ function S.RestoreItem(ply, it)
 	elseif it.kind == "foreign" then
 		ent = S.RestoreForeign and S.RestoreForeign(ply, it, pos, ang)
 	elseif type(it.model) == "string" then
-		ent = S.SpawnWithState(ply, it.model, pos, ang, it.skin, it.bodygroups, it.pose, tonumber(it.scale), it.look)
+		ent = S.SpawnWithState(ply, it.model, pos, ang, it.skin, it.bodygroups, it.pose, tonumber(it.scale), it.look, it.nophys == true)
 	end
 
 	if ent then
@@ -206,7 +211,8 @@ function S.RestoreItem(ply, it)
 			ent.SPeditor_Name = it.name
 			ent:SetNW2String("SPeditor_Name", it.name)
 		end
-		S.SetFlags(ent, it.hidden, it.locked)
+		S.SetFlags(ent, it.hidden, it.locked, it.hidein)
+		if it.ctrFollow then ent:SetNW2Bool("SPeditor_CtrFollow", true) end
 		if it.pac and S.PACRestore then S.PACRestore(ent, it.pac) end
 		if it.kind == "prop" then S.RestoreModifiers(ply, ent, it.dupemods) end
 		-- bonemerged models of other tools come back onto their object
@@ -420,6 +426,14 @@ local function loadScene(ply, name, merge)
 	for i, it in ipairs(data.items) do
 		local parent = type(it) == "table" and tonumber(it.attachTo) and spawned[tonumber(it.attachTo)]
 		if spawned[i] and parent then S.AttachByName(spawned[i], parent, it.attachBone, it.attachWear, it.attachMode, it.attachOff) end
+		-- (fork) a scene of before: what was worn on a hidden character was hidden with it
+		if spawned[i] and parent and it.attachWear and not it.ownEye then
+			local up, n = data.items[tonumber(it.attachTo)], 0
+			while istable(up) and n < 16 do
+				if up.hidden then S.SetFlags(spawned[i], true, it.locked) break end
+				up, n = up.attachWear and data.items[tonumber(up.attachTo) or 0] or nil, n + 1
+			end
+		end
 		local target = type(it) == "table" and tonumber(it.aimTo) and spawned[tonumber(it.aimTo)]
 		if spawned[i] and target then S.AimByName(spawned[i], target, it.aimBone, it.aimSrc, it.aimWeight) end
 		local focus = type(it) == "table" and tonumber(it.focusTo) and spawned[tonumber(it.focusTo)]

@@ -267,7 +267,11 @@ SPeditor.Hook("Think", "GMFM.MatFx", function()
 						seen[o] = true
 						local d = drawableOf(o)
 						if IsValid(d) then list[#list + 1] = d end
-						if st.hide then want[o] = true end
+						if st.hide then
+							want[o] = true
+							st.objs = st.objs or {}
+							st.objs[#st.objs + 1] = o
+						end
 					end
 					add(t)
 					objs = objs or C.Objects()
@@ -408,7 +412,10 @@ local function drawPass(hide)
 	local R = SPeditor.Render
 	if R and R.DepthPassActive and R.DepthPassActive() then return end
 	for _, st in pairs(active) do
-		if st.hide == hide then
+		-- what is hidden in this view only is left out of it (the eye and the camera of the list)
+		local all = st.list
+		st.list = C.HiddenNow(st.fx) and {} or C.SeenNow(all)
+		if st.hide == hide and #st.list > 0 then
 			local ok, err = pcall(hide and drawWhole or drawOverlay, st)
 			if not ok then
 				render.MaterialOverride()
@@ -417,6 +424,7 @@ local function drawPass(hide)
 				ErrorNoHalt("[GM:FM] change of material: " .. tostring(err) .. "\n")
 			end
 		end
+		st.list = all
 	end
 end
 
@@ -796,5 +804,6 @@ end
 
 SPeditor.Effects.RegisterKind("matfx", {
 	folder = "mfx_folder", hint = "mfx_hint", icon = "icon16/color_wheel.png",
+	PassObjects = function(fx) return active[fx] and active[fx].objs or {} end,
 	List = M.List, Spawn = M.Spawn, Replace = M.Replace, BaseName = M.BaseName, Presets = M.Presets, Controls = M.Controls, Preview = M.Preview,
 })

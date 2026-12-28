@@ -174,8 +174,8 @@ local function sceneSig(src, pw, ph)
 	v(src.origin, 101)
 	a(src.angles, 103)
 	local SA = SPeditor.Component and SPeditor.Component("saeditor").SA
-	return string.format("%d|%.3f|%.2f|%d|%d|%s|%.2f|%s", n, s, src.fov or 0, pw, ph, tostring(src.ent), SA and SA.frame or 0,
-		tostring(C.fullbright))
+	return string.format("%d|%.3f|%.2f|%d|%d|%s|%.2f|%s|%d", n, s, src.fov or 0, pw, ph, tostring(src.ent), SA and SA.frame or 0,
+		tostring(C.fullbright), C.VisSig())
 end
 
 local vp2 = { sig = nil, at = 0 }
@@ -814,6 +814,8 @@ function UI.Open()
 		if SPeditor.Curves and SPeditor.Curves.AddMenu then SPeditor.Curves.AddMenu(cr) end
 		cr:AddOption(L("rig_make"), function() C.SpawnLightRig(C.selected) end)
 		SPeditor.Components.RunMenu("create", cr)
+		cr:AddSpacer()
+		SPeditor.Place.AddMenu(cr)
 		m:AddSpacer()
 		keyed(m, L("edit_select_all"), K.Text("select_all"), function() C.SelectAll() end)
 		keyed(m, L("keys_list_copy"), K.Text("list_copy"), function() C.CopyObjects() end)

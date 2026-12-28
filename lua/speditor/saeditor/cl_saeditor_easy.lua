@@ -80,12 +80,15 @@ local function cycleLength(seq)
 	return durations[seq]
 end
 
+local seqIds = {}
 local function seqId(seq)
+	if seqIds[seq] then return seqIds[seq] end
 	local m = ClientsideModel(ANIM_MODEL, RENDERGROUP_OTHER)
 	if not IsValid(m) then return nil end
 	local id = m:LookupSequence(seq)
 	m:Remove()
-	return (id and id >= 0) and id or nil
+	seqIds[seq] = (id and id >= 0) and id or nil
+	return seqIds[seq]
 end
 
 function SA.PlayMotion(ent, mo)
@@ -106,16 +109,26 @@ function SA.PlayMotion(ent, mo)
 		if left < 1 then left = 4 end
 		loops = math.Clamp(math.floor(left / cycleLength(mo[2]) + 0.5), 1, 16)
 	end
-	local n = SA.ImportSequence(ent, id, { model = ANIM_MODEL, start = start, step = 2, loops = loops, root = true })
+	local n = SA.ImportSequence(ent, id, { model = ANIM_MODEL, start = start, step = 2, loops = loops, root = true, parts = SA.MotionParts() })
 	if n then SPeditor.Notify("#sa_imp_done|" .. L(mo[1]) .. "|" .. n, 2) end
 end
 
 -- the ready motions as a menu for ent
+-- (fork) a motion is shown in a small window while the cursor is on its row (cl_saeditor_motion.lua)
 function SA.MotionMenu(m, ent)
+	local shown
+	SA.PartsMenu(m, ent, function() return shown end)
+	m:AddSpacer()
 	for _, g in ipairs(SA.MOTIONS) do
 		local sub = m:AddSubMenu(L(g.group))
 		for _, mo in ipairs(g.list) do
-			sub:AddOption(L(mo[1]), function() SA.PlayMotion(ent, mo) end)
+			local o = sub:AddOption(L(mo[1]), function() SA.PlayMotion(ent, mo) end)
+			local spec
+			o.SAMotionPreview = function()
+				spec = spec or { ent = ent, seq = seqId(mo[2]) or -1, model = ANIM_MODEL, loop = mo.loop, root = true }
+				shown = spec
+				return spec
+			end
 		end
 	end
 	m:AddSpacer()

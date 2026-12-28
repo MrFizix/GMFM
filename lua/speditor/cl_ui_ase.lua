@@ -286,6 +286,7 @@ function UI.BuildASE(body)
 		-- (fork) curves and arrays along them (cl_curves.lua)
 		if SPeditor.Curves and SPeditor.Curves.AddMenu then SPeditor.Curves.AddMenu(m) end
 		m:AddSpacer()
+		SPeditor.Place.AddMenu(m)
 		m:AddOption(L("rig_make"), function() C.SpawnLightRig(C.selected) end):SetIcon("icon16/lightbulb_add.png")
 		SPeditor.Components.RunMenu("create", m)
 		m:Open()
@@ -1315,9 +1316,11 @@ function UI.BuildASE(body)
 	-----------------------------------------------------------------
 	-- Tree
 	-----------------------------------------------------------------
-	local function objectMenu(obj)
+	-- was — what was selected before the right click (it selects its own object alone)
+	local function objectMenu(obj, was)
 		local ent = obj.ent
 		if not IsValid(ent) then return end
+		was = was or C.SelectionList()
 		local m = SPeditor.UI.Menu()
 		if not C.IsAux(ent) then
 			m:AddOption(L("props_open"), function() UI.OpenObjectProps(ent) end):SetIcon("icon16/wrench.png")
@@ -1355,8 +1358,11 @@ function UI.BuildASE(body)
 		m:AddOption(L("obj_duplicate"), function() C.SendDuplicate(ent) end)
 		m:AddOption(L("obj_delete"), function() C.SendDelete(ent) C.Select(nil) end)
 		m:AddSpacer()
-		if not C.IsAux(ent) or C.IsEffect(ent) then
-			m:AddOption(L("ase_renderable"), function() C.SendFlags(ent, not obj.hidden, obj.locked) end):SetChecked(not obj.hidden)
+		-- (fork) the viewports and the render apart (the eye and the camera of the row)
+		local seeV, seeR = C.SeenIn(ent)
+		m:AddOption(L("obj_see_view"), function() C.SetVisible(ent, not seeV, seeR) end):SetChecked(seeV)
+		if not C.IsCamera(ent) then
+			m:AddOption(L("obj_see_render"), function() C.SetVisible(ent, seeV, not seeR) end):SetChecked(seeR)
 		end
 		m:AddOption(L("ase_selectable"), function() C.SendFlags(ent, obj.hidden, not obj.locked) end):SetChecked(not obj.locked)
 		m:AddSpacer()
@@ -1462,6 +1468,8 @@ function UI.BuildASE(body)
 					if n > 0 then C.ArrayDuplicate(ent, n, Vector(tonumber(x) or 0, tonumber(y) or 0, tonumber(z) or 0)) end
 				end)
 			end):SetIcon("icon16/application_cascade.png")
+			-- (fork) several bodies made one (cl_merge.lua)
+			if SPeditor.Merge then SPeditor.Merge.AddMenu(um, ent, was) end
 			-- physics off / on (a0.9, cl_saeditor_extra.lua): limbs can be pulled apart, the whole model scaled
 			local comp = SPeditor.Component("saeditor")
 			local SA = comp and comp.SA
@@ -1540,7 +1548,7 @@ function UI.BuildASE(body)
 	local function signature()
 		local parts = { search:GetValue() or "", UI.AseTreeMode(), cvNonPhys:GetString(), cvMerged:GetString() }
 		for _, o in ipairs(C.BuildEntityList()) do
-			parts[#parts + 1] = table.concat({ IsValid(o.ent) and o.ent:EntIndex() or 0, o.name, tostring(o.hidden), tostring(o.locked),
+			parts[#parts + 1] = table.concat({ IsValid(o.ent) and o.ent:EntIndex() or 0, o.name, tostring(o.hidden), tostring(o.locked), tostring(o.hidein),
 					IsValid(o.parent) and o.parent:EntIndex() or 0,
 					IsValid(o.ent) and IsValid(o.ent:GetNW2Entity("SPeditor_AimAt")) and o.ent:GetNW2Entity("SPeditor_AimAt"):EntIndex() or 0 }, ":")
 		end
@@ -1644,6 +1652,53 @@ function UI.BuildASE(body)
 			if UI.IsNative() then return SFM_SELECTION end
 			return COL.SEL
 		end
+		-- (fork) the eye and the camera at the right of a row, as in Blender's Outliner: seen in the
+		-- viewports, seen in the render (a scene camera is never in the render: only its eye)
+		local function addEyes(node, ent)
+			if not IsValid(node.Label) then return end
+			node.SPEyes = {}
+			local function button(which, icon, tip)
+				local b = vgui.Create("DButton", node.Label)
+				b:Dock(RIGHT)
+				b:SetWide(UI.S(15))
+				b:SetText("")
+				b:SetTooltip(L(tip) .. L("obj_see_shift"))
+				local mat = Material(icon)
+				b.Paint = function(s, w, h)
+					if not IsValid(ent) then return end
+					local seen = select(which, C.SeenIn(ent))
+					-- over the end of a long name
+					surface.SetDrawColor(C.selected == ent and selectionColor() or COL.LIST_BG)
+					surface.DrawRect(0, 0, w, h)
+					local sz = math.min(w, h) - 3
+					local x, y = math.floor((w - sz) / 2), math.floor((h - sz) / 2)
+					surface.SetMaterial(mat)
+					surface.SetDrawColor(255, 255, 255, seen and (s:IsHovered() and 255 or 190) or 60)
+					surface.DrawTexturedRect(x, y, sz, sz)
+					if not seen then
+						surface.SetDrawColor(255, 90, 80)
+						surface.DrawLine(x, y + sz, x + sz, y)
+						surface.DrawLine(x + 1, y + sz, x + sz + 1, y)
+					end
+				end
+				b.DoClick = function()
+					if not IsValid(ent) then return end
+					local v, r = C.SeenIn(ent)
+					if which == 1 then v = not v else r = not r end
+					-- a camera has no render side: its eye alone decides
+					if C.IsCamera(ent) then r = true end
+					if input.IsKeyDown(KEY_LSHIFT) or input.IsKeyDown(KEY_RSHIFT) then
+						-- with all that is worn on it, as Shift + click in Blender
+						if which == 1 then C.SetVisibleAll(ent, v, nil) else C.SetVisibleAll(ent, nil, r) end
+					else
+						C.SetVisible(ent, v, r)
+					end
+				end
+				node.SPEyes[which] = b
+			end
+			if not C.IsCamera(ent) then button(2, "icon16/camera.png", "obj_see_render") end
+			button(1, "icon16/eye.png", "obj_see_view")
+		end
 		local function addObject(obj)
 			local ent = obj.ent
 			-- an attached object shows in the tree what it is attached to
@@ -1653,8 +1708,9 @@ function UI.BuildASE(body)
 			local aim = ent:GetNW2Entity("SPeditor_AimAt")
 			if IsValid(aim) then label = label .. "   (" .. string.format(L("aim_tree"), C.DisplayName(aim)) .. ")" end
 			local node = tree:AddNode(label, UI.ThemeIconPath(obj.kind) or ICONS[obj.kind] or ICONS.prop)
-			UI.NodeColor(node, (obj.hidden or obj.locked) and COL.DIM or COL.TEXT)
+			UI.NodeColor(node, (obj.hidden or obj.hidein == 1 or obj.locked) and COL.DIM or COL.TEXT)
 			nodesByEnt[ent] = node
+			addEyes(node, ent)
 			-- every selected object has the same highlight (b0.2): the main one and those added with
 			-- Shift / Ctrl / a box, so it is plain to see that they all are taken; the main one
 			-- has a light stripe at the left
@@ -1687,8 +1743,9 @@ function UI.BuildASE(body)
 				setScope(ent, "all")
 			end
 			node.DoRightClick = function()
+				local was = C.SelectionList()
 				setScope(ent, "all")
-				objectMenu(obj)
+				objectMenu(obj, was)
 			end
 
 			-- (fork) a curve has its own icon, and its points inside it (cl_curves.lua)
@@ -1914,5 +1971,7 @@ end
 -- shared light spawn in front of the work camera
 function UI.SpawnLight(ltype)
 	local cam = C.camera
-	C.SendLightSpawn(ltype, cam.pos + cam.ang:Forward() * 150, cam.ang, Color(255, 244, 224), 400, 2, 60)
+	SPeditor.Place.Put({ pos = cam.pos + cam.ang:Forward() * 150, ang = cam.ang, floor = false, fn = function(pos, ang)
+		C.SendLightSpawn(ltype, pos, ang, Color(255, 244, 224), 400, 2, 60)
+	end })
 end

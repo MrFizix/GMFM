@@ -501,7 +501,8 @@ local function updateParticles(ent, st, T, pos, ang, hidden, resim)
 	-- the playhead was moved back, an effect is started over and replayed from its start in
 	-- real time: shown, it looked as if an explosion that had ended seconds ago went off again.
 	-- (while it plays, a few frames behind are not seen in motion: it is shown up to PLAY_LAG)
-	ps:SetShouldDraw(not hidden and T - st.age <= math.max(dt * 2, playing and E.PLAY_LAG or E.SHOW_LAG))
+	st.shown = not hidden and T - st.age <= math.max(dt * 2, playing and E.PLAY_LAG or E.SHOW_LAG)
+	ps:SetShouldDraw(st.shown)
 end
 
 function E.Update(ent)

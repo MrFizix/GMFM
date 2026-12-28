@@ -745,7 +745,7 @@ SPeditor.Hook("PostDrawOpaqueRenderables", "GMFM.DecalsDraw", function(depth, sk
 	local R = SPeditor.Render
 	if R and R.DepthPassActive and R.DepthPassActive() then return end
 	for fx, rec in pairs(applied) do
-		if rec.on == WORLD and IsValid(fx) and visible(fx) then
+		if rec.on == WORLD and IsValid(fx) and visible(fx) and not C.HiddenNow(fx) then
 			local ok, err = pcall(drawQuad, fx)
 			if not ok then
 				ErrorNoHalt("[GM:FM] decal: " .. tostring(err) .. "\n")

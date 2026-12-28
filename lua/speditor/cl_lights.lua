@@ -500,7 +500,7 @@ function Lt.DrawEffects(ent)
 	local glow, vol = ent:GetGlowSize(), ent:GetVolStrength()
 	if glow <= 0 and vol <= 0 then return end
 	local C = SPeditor.Client
-	if C and C.IsHidden and C.IsHidden(ent) then return end
+	if C and C.active and C.HiddenNow and C.HiddenNow(ent) then return end
 
 	local c = ent:GetLightColor()
 	local pos, ang = SPeditor.LivePos(ent)

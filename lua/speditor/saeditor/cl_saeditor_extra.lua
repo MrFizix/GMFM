@@ -594,6 +594,9 @@ local function sendBake(job, frame, last)
 		net.WriteUInt(pose.shifts[i][1], 16)
 		SPeditor.WriteVecF(pose.shifts[i][2])
 	end
+	-- (fork) no way of its own; the centre of a model without physics goes with the skeleton
+	net.WriteBool(false)
+	net.WriteUInt(SA.CenterDefault() and 2 or 1, 2)
 	net.SendToServer()
 end
 

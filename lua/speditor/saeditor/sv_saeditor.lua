@@ -1309,17 +1309,39 @@ local function worldRest(a)
 	SA.ApplyWorld(a, -1)
 end
 
+-- (fork) visibility keys (SA.VIS, sh_saeditor.lua): a switch, the last key at or before the frame holds
+-- (before the first one — the first)
+local function visOf(ent)
+	if ent:GetNW2Bool("SPeditor_Hidden", false) then return 3 end
+	return ent:GetNW2Int("SPeditor_HideIn", 0)
+end
+local function setVis(ent, v)
+	if visOf(ent) ~= v then S.SetFlags(ent, v == 3, ent:GetNW2Bool("SPeditor_Locked", false), v < 3 and v or 0) end
+end
+local function visAt(tr, frame)
+	local v
+	for _, f in ipairs(tr.order) do
+		if v and f > frame then break end
+		v = tr.keys[f].st.vis
+	end
+	return v
+end
+
 function SA.ApplyTracks(a, map, frame)
 	local P = SPeditor.Prof
 	local flags = a.tlFlags
 	local anySolo = flags and next(flags.solo or {}) ~= nil
 	for id, tr in pairs(a.tracks) do
 		local face = SA.IsFaceTrack(id)
-		local base = face and (id - SA.FACE) or id
+		local base = SA.TrackBase(id)
 		-- (r1.0) mute wins; with any solo on, only the soloed objects are applied
 		local skip = flags and ((flags.mute and flags.mute[base]) or (anySolo and not flags.solo[base]))
 		if not skip then
 			local ent = map[base]
+			if SA.IsVisTrack(id) then
+				if IsValid(ent) then setVis(ent, visAt(tr, frame) or visOf(ent)) end
+				ent = nil
+			end
 			-- an object whose physics is being recorded (sv_saeditor_record.lua) moves by itself
 			if IsValid(ent) and not ent.SPeditor_PhysRec then
 				local t = P.on and SysTime()
@@ -1557,7 +1579,7 @@ function SA.SendSummary(ply)
 				for part, e in pairs(k.pe) do t[#t + 1] = part .. "=" .. e end
 				pe = table.concat(t, ",")
 			end
-			list[i] = { f, k.e, math.Round(p.x, 1), math.Round(p.y, 1), math.Round(p.z, 1), only, skip, pe, masks[f] or 0 }
+			list[i] = { f, k.e, math.Round(p.x, 1), math.Round(p.y, 1), math.Round(p.z, 1), only, skip, pe, masks[f] or 0, k.st.vis }
 		end
 		tracks[tostring(uid)] = SA.ToPages(list)
 		moving[tostring(uid)] = movingParts(tr)
@@ -1807,6 +1829,186 @@ local function setKey(ply, ent, frame, ease, face, parts, def, skip)
 	return true
 end
 SA.SetKey = setKey
+
+---------------------------------------------------------------------
+-- (fork) The centre of a model without physics follows its skeleton. An animation carries such a
+-- model by the shift of its root bone, and the object itself (its gizmo, its path, what is attached to
+-- it) stayed behind. With SPeditor_CtrFollow on, the shift in every key goes into the object's place;
+-- st.ctr keeps how much of it did (in the model's axes), so switching it off puts it back. The bones
+-- stand in the same places either way.
+---------------------------------------------------------------------
+-- the root bones; the first is the one the character hangs on
+local function rootBones(ent)
+	local n, roots, size = ent:GetBoneCount(), {}, {}
+	local function rootOf(b)
+		for _ = 1, 256 do
+			local p = ent:GetBoneParent(b)
+			if not p or p < 0 then break end
+			b = p
+		end
+		return b
+	end
+	for b = 0, n - 1 do
+		local r = rootOf(b)
+		if not size[r] then size[r] = 0 roots[#roots + 1] = r end
+		size[r] = size[r] + 1
+	end
+	local pelvis = ent:LookupBone("ValveBiped.Bip01_Pelvis") or ent:LookupBone("bip_pelvis") or ent:LookupBone("Hips")
+	local main = pelvis and rootOf(pelvis)
+	table.sort(roots, function(x, y)
+		if (x == main) ~= (y == main) then return x == main end
+		if size[x] ~= size[y] then return size[x] > size[y] end
+		return x < y
+	end)
+	return roots
+end
+
+local function ctrScale(ent, st)
+	local k = (ent:GetNW2Float("SPeditor_ModelScale", 1) or 1) * (ent:GetModelScale() or 1)
+	local s = st.stretch or ONE
+	return Vector(s.x * k, s.y * k, s.z * k)
+end
+
+-- What of a root bone's shift the centre takes. Sideways and up — all of it. Down — only what is lower
+-- than lying on the floor: a character that crouches or falls keeps its centre on the floor under it,
+-- one that goes down a slope takes the centre along.
+local function ctrPart(ent, p)
+	local h = math.max(ent:OBBMaxs().z, 0) * 0.55
+	return Vector(p.x, p.y, p.z > 0 and p.z or math.min(p.z + h, 0))
+end
+
+-- how much of the skeleton's way the object has taken at a frame (between the keys that know it)
+local function ctrAt(tr, frame)
+	local fa, fb
+	for _, f in ipairs(tr.order) do
+		if tr.keys[f].st.ctr then
+			if f <= frame then fa = f else fb = f break end
+		end
+	end
+	if not fa and not fb then return nil end
+	fa, fb = fa or fb, fb or fa
+	local ca, cb = tr.keys[fa].st.ctr, tr.keys[fb].st.ctr
+	if fa == fb then return Vector(ca) end
+	return lerpV(ca, cb, (frame - fa) / (fb - fa))
+end
+
+-- the keys of a track one way or the other; returns how many changed
+local function centerTrack(ent, tr, on)
+	local roots = rootBones(ent)
+	local main = roots[1]
+	if not main or #tr.order == 0 then return 0 end
+	local partial = cacheOf(tr).has
+	local todo = {}
+	for _, f in ipairs(tr.order) do
+		local st = tr.keys[f].st
+		-- a bone key that holds neither the place nor a root bone has nothing to change
+		local touches = st.kind == "prop" and not st.only
+		if st.kind == "prop" and st.only then
+			touches = st.only.p0
+			for _, r in ipairs(roots) do touches = touches or st.only["b" .. r] end
+		end
+		if touches then
+			local src = partial and resolveProp(ent, tr, f) or st
+			local c
+			if on then
+				c = src.bones[main] and ctrPart(ent, src.bones[main].p)
+			else
+				c = ctrAt(tr, f)
+				if c then c = -c end
+			end
+			if c and c:LengthSqr() > 1e-8 then
+				todo[#todo + 1] = { f = f, c = c, src = src }
+			end
+		end
+	end
+	for _, t in ipairs(todo) do
+		local k, src, c = tr.keys[t.f], t.src, t.c
+		local st = {}
+		for field, v in pairs(k.st) do st[field] = v end
+		-- the tables are shared with the undo copies of the track
+		st.bones = {}
+		for b, v in pairs(k.st.bones or {}) do st.bones[b] = v end
+		if st.only then st.only = table.Copy(st.only) end
+		if st.skip then st.skip = table.Copy(st.skip) end
+		local s = ctrScale(ent, src)
+		local d = Vector(c.x * s.x, c.y * s.y, c.z * s.z)
+		d:Rotate(src.ang)
+		putPart(st, "p0", { p = src.pos + d, a = Angle(src.ang) })
+		for _, r in ipairs(roots) do
+			local b = src.bones[r] or ZERO_BONE
+			putPart(st, "b" .. r, { p = b.p - c, a = b.a, s = b.s })
+		end
+		if on then st.ctr = (k.st.ctr or vector_origin) + c else st.ctr = nil end
+		tr.keys[t.f] = { e = k.e, bz = k.bz, pe = k.pe, st = st }
+	end
+	tr.stamp = (tr.stamp or 0) + 1
+	reorder(tr)
+	return #todo
+end
+
+-- the switch itself: part of the operation op; nil — the object is led by another one
+local function setCenter(ply, op, ent, on)
+	if S.IsAux(ent) or S.IsRagdoll(ent) or ent:GetBoneCount() < 2 then return nil end
+	local uid = ent.SPeditor_UID
+	local tr = anim(ply).tracks[uid]
+	if on then
+		if ent.SPeditor_Attach then return nil end
+		for _, k in pairs(tr and tr.keys or {}) do if k.st.att then return nil end end
+	end
+	op.center = op.center or { before = {}, after = {} }
+	if op.center.before[uid] == nil then op.center.before[uid] = ent:GetNW2Bool("SPeditor_CtrFollow", false) end
+	op.center.after[uid] = on
+	ent:SetNW2Bool("SPeditor_CtrFollow", on)
+	return tr and centerTrack(ent, tr, on) or 0
+end
+
+-- (fork) A visibility key: v (see SA.VIS) from this frame on. The first one of an object past the start
+-- keeps what it was before: a key of the old value at frame 0.
+local function setVisKey(ply, id, ent, frame, v, was)
+	local a = anim(ply)
+	local uid = SA.VisTrack(ent.SPeditor_UID)
+	frame = math.Clamp(math.floor(frame + 0.5), 0, SA.MAX_FRAMES)
+	if frame > a.frames then a.frames = frame end
+	local op = opBefore(ply, id, uid)
+	op.vis = op.vis or { before = {}, after = {} }
+	if op.vis.before[ent.SPeditor_UID] == nil then op.vis.before[ent.SPeditor_UID] = visOf(ent) end
+	local tr = a.tracks[uid]
+	if tr and not tr.keys[frame] and #tr.order >= SA.MAX_KEYS then return false end
+	local pos, ang = S.GetTransform(ent)
+	local function put(f, val)
+		tr.keys[f] = { e = "hold", st = { kind = "vis", pos = Vector(pos), ang = Angle(ang), vis = val } }
+	end
+	if not tr then
+		tr = { keys = {}, order = {} }
+		a.tracks[uid] = tr
+		if frame > 0 then put(0, was) end
+	end
+	put(frame, v)
+	reorder(tr)
+	tr.stamp = (tr.stamp or 0) + 1
+	-- (the menu of the timeline can set a key away from the playhead)
+	setVis(ent, visAt(tr, math.floor((a.cur or 0) + 0.5)))
+	op.vis.after[ent.SPeditor_UID] = visOf(ent)
+	ent.SPeditor_VisWas = nil
+	opAfter(ply, op, uid)
+	return true
+end
+
+-- An eye or a camera switched without a key: a key of the object set at the same frame takes it (K)
+function S.VisChanging(ply, ent)
+	local f = math.floor((anim(ply).cur or 0) + 0.5)
+	local w = ent.SPeditor_VisWas
+	if not w or w.f ~= f then ent.SPeditor_VisWas = { f = f, v = visOf(ent) } end
+end
+local function visWithKey(ply, id, ent, frame)
+	local tr = anim(ply).tracks[SA.VisTrack(ent.SPeditor_UID)]
+	local w, now = ent.SPeditor_VisWas, visOf(ent)
+	if tr then
+		if visAt(tr, frame) ~= now then setVisKey(ply, id, ent, frame, now, now) end
+	elseif w and w.f == frame and w.v ~= now and frame > 0 then
+		setVisKey(ply, id, ent, frame, now, w.v)
+	end
+end
 
 -- the body keys of ent from frame f0 to f1 (a recorded take replaces what was there)
 function SA.ClearKeysIn(ply, ent, f0, f1)
@@ -2850,6 +3052,19 @@ COMP:NetReceive("Key", function(ply)
 		return
 	end
 
+	if SA.IsVisTrack(uid) then
+		-- (fork) visibility keys: set, moved, copied and deleted; nothing to blend or to smooth
+		if action == OP.SET then
+			local ent, v = S.FindUID(ply, SA.TrackBase(uid)), tonumber(string.match(str, "^vis:([0-3])$"))
+			if IsValid(ent) and v then
+				if not setVisKey(ply, id, ent, frame, v, visOf(ent)) then S.Notice(ply, "#sa_keys_limit", 1) end
+				SA.SendSummary(ply)
+			end
+			return
+		end
+		if not (action == OP.DELETE or action == OP.MOVE or action == OP.COPY or action == OP.SHIFT or action == OP.CLEAR) then return end
+	end
+
 	local op = opBefore(ply, id, uid)
 	local tr = a.tracks[uid]
 	-- "parts:p3,b17|…": the operation is about these parts of the keys only (bone keys)
@@ -2876,6 +3091,7 @@ COMP:NetReceive("Key", function(ply)
 		local def = string.match(str, "^def:(.+)$")
 		def = (def and def ~= "bezier" and SA.ValidEase(def)) and def or nil
 		if IsValid(ent) and not setKey(ply, ent, frame, ease, face, parts, def, skip) then S.Notice(ply, "#sa_keys_limit", 1) end
+		if IsValid(ent) and def and not face and not parts then visWithKey(ply, id, ent, frame) end
 	elseif action == OP.MOTION then
 		local face = SA.IsFaceTrack(uid)
 		local ent = S.FindUID(ply, face and (uid - SA.FACE) or uid)
@@ -3047,6 +3263,14 @@ COMP:NetReceive("Key", function(ply)
 		if sel and table.HasValue(SA.PRESETS, preset) then
 			presetTrack(tr, preset, sel, math.Clamp(arg, 1, 200) / 100, uid % 9973, tonumber(extra))
 		end
+	elseif action == OP.EXT and arg == OP.CENTER then
+		-- (fork) frame 1 — the centre follows the skeleton, 0 — it stays
+		local ent = S.FindUID(ply, uid)
+		if IsValid(ent) then
+			local n = setCenter(ply, op, ent, frame == 1)
+			if n then S.Notice(ply, (frame == 1 and "#sa_ctr_on|" or "#sa_ctr_off|") .. n, 3)
+			else S.Notice(ply, "#sa_ctr_attached", 1) end
+		end
 	elseif action == OP.EXT and (arg == OP.REDUNDANT or arg == OP.RESAMPLE or arg == OP.MASK) then
 		-- action 0 keeps the 4-bit Key message: arg is the sub-kind, frame — the step (resample)
 		local sel = SA.ParseTimeSel(str, a.frames)
@@ -3115,6 +3339,14 @@ COMP:NetReceive("Restore", function(ply)
 	for uid, tr in pairs(after and op.after or op.before) do
 		a.tracks[uid] = copyTrack(tr) or nil
 	end
+	for uid, v in pairs(op.vis and (after and op.vis.after or op.vis.before) or {}) do
+		local e = S.FindUID(ply, uid)
+		if IsValid(e) then setVis(e, v) end
+	end
+	for uid, v in pairs(op.center and (after and op.center.after or op.center.before) or {}) do
+		local e = S.FindUID(ply, uid)
+		if IsValid(e) then e:SetNW2Bool("SPeditor_CtrFollow", v) end
+	end
 	if op.sounds then a.sounds = table.Copy(after and op.sounds.after or op.sounds.before) end
 	if op.cuts then a.cuts = table.Copy(after and op.cuts.after or op.cuts.before) end
 	if op.world then
@@ -3147,6 +3379,201 @@ COMP:NetReceive("Restore", function(ply)
 	SA.ApplyAll(ply, a.cur)
 end)
 
+-- (fork) A baked animation that only some parts of the body take. The rest goes on with what the track
+-- gives it: for every frame the pose of the track before the import is worked out, the chosen parts are
+-- turned in it as in the animation relative to what they hang on (an arm waves on the shoulder of the
+-- walking body), and only they — and what hangs on them — get keys.
+-- w — how much of the animation they take at this frame; list — "first|last|p3,b17", in the first message.
+-- bones, soft, shifts, move — as in the Bake message. Returns false when nothing can be done.
+local function bakeParts(ply, op, ent, frame, w, list, bones, soft, shifts, move, last)
+	local a = anim(ply)
+	local uid = ent.SPeditor_UID
+	local rag = S.IsRagdoll(ent)
+	local B = op.parts
+	if not B then
+		local f0, f1, str = string.match(list, "^(%d+)|(%d+)|(.*)$")
+		local chosen = str and parseParts(ent, str)
+		if not chosen then return false end
+		f0, f1 = tonumber(f0), math.min(tonumber(f1), a.frames)
+		-- the skeleton of the bodies, parents first
+		local links, order = {}, {}
+		if rag then
+			local done = { [0] = true }
+			for i = 1, ent:GetPhysicsObjectCount() - 1 do
+				local b, guard, par = ent:TranslatePhysBoneToBone(i), 0, 0
+				while b and b >= 0 and guard < 256 do
+					b = ent:GetBoneParent(b)
+					guard = guard + 1
+					local pi = b and b >= 0 and SPeditor.PhysOfBone(ent, b)
+					if pi and pi ~= i then par = pi break end
+				end
+				links[i] = par
+			end
+			local function add(i)
+				if done[i] then return end
+				done[i] = true
+				add(links[i])
+				order[#order + 1] = i
+			end
+			for i in pairs(links) do add(i) end
+		end
+		-- a bone that gets no turn of its own (the neck between two bodies) keeps its keys
+		local sent = {}
+		for _, b in ipairs(soft) do sent["b" .. b[1]] = true end
+		local keyed = {}
+		if rag then
+			for p in pairs(chosen) do if p == "p0" or sent[p] then keyed[p] = true end end
+			for _, i in ipairs(order) do
+				if chosen["p" .. i] or (links[i] ~= 0 and keyed["p" .. links[i]]) then keyed["p" .. i] = true end
+			end
+		else
+			for p in pairs(chosen) do if sent[p] then keyed[p] = true end end
+			if move then keyed.p0 = true end
+		end
+		-- the track before; a character with no whole keys gets one, of how it stands now
+		local old = a.tracks[uid]
+		local base = { keys = {}, order = {} }
+		for f, k in pairs(old and old.keys or {}) do base.keys[f] = k end
+		reorder(base)
+		local bare = #cacheOf(base).full == 0
+		local tr = { keys = {}, order = {} }
+		for f, k in pairs(base.keys) do tr.keys[f] = k end
+		if bare then
+			local st, had = capture(ent), {}
+			for p in pairs(cacheOf(base).parts) do had[p] = true end
+			local first = table.Copy(st)
+			st.skip = next(had) and table.Copy(had) or nil
+			base.keys[-1] = { e = "linear", st = st }
+			reorder(base)
+			local there = tr.keys[f0]
+			if there then
+				for p in pairs(had) do
+					if defines(there.st, p) then putPart(first, p, partValue(there.st, p))
+					else first.skip = first.skip or {} first.skip[p] = true end
+				end
+			else
+				first.skip = next(had) and table.Copy(had) or nil
+			end
+			tr.keys[f0] = { e = there and there.e or "linear", st = first }
+		end
+		-- between the first and the last frame the chosen parts have no other keys
+		local before, after
+		for _, f in ipairs(base.order) do
+			local k = base.keys[f]
+			local all = f >= 0
+			for p in pairs(keyed) do all = all and defines(k.st, p) end
+			if all and f < f0 then before = f end
+			if all and f > f1 and not after then after = f end
+			if f >= f0 and f <= f1 and tr.keys[f] then
+				local st = table.Copy(tr.keys[f].st)
+				local left = true
+				for p in pairs(keyed) do
+					if defines(st, p) then left = dropPart(st, p) end
+				end
+				tr.keys[f] = left and { e = k.e, bz = k.bz, pe = k.pe, st = st } or nil
+			end
+		end
+		op.parts = { base = base, tr = tr, keyed = keyed, chosen = chosen, links = links, order = order,
+			f0 = f0, f1 = f1, before = before, after = after }
+		B = op.parts
+		a.tracks[uid] = tr
+	end
+
+	-- one key of the parts: vals = { [part] = value }
+	local function put(f, vals, st0)
+		local k = B.tr.keys[f]
+		if not k and table.Count(B.tr.keys) >= SA.MAX_KEYS then return end
+		local st = k and table.Copy(k.st) or emptyPart(st0.pos, st0.ang)
+		local pe = k and k.pe and table.Copy(k.pe) or {}
+		for p, v in pairs(vals) do
+			putPart(st, p, v)
+			if k then pe[p] = "linear" end
+		end
+		B.tr.keys[f] = { e = k and k.e or "linear", bz = k and k.bz or nil, pe = next(pe) and pe or nil, st = st }
+	end
+	local function was(st)
+		local out = {}
+		for p in pairs(B.keyed) do out[p] = partValue(st, p) end
+		return out
+	end
+
+	-- the way from the key before to the first frame, and from the last one to the key after: the parts
+	-- had one stretch with the rest of the body there and would fall out of step with it, cut in two
+	if not B.sides then
+		B.sides = true
+		local function fill(x, y, from, to)
+			if not x or not y or y - x < 3 then return end
+			local p, q, moves = was(resolveProp(ent, B.base, x)), was(resolveProp(ent, B.base, y)), false
+			for part, v in pairs(p) do
+				local u = q[part]
+				if u and (v.p:DistToSqr(u.p) > 0.001 or v.a ~= u.a) then moves = true break end
+			end
+			if not moves then return end
+			local stepN = math.max(2, math.ceil((y - x) / 60))
+			for f = from, to, stepN do
+				local st = resolveProp(ent, B.base, f)
+				put(f, was(st), st)
+			end
+		end
+		fill(B.before, B.f0, B.before, B.f0 - 1)
+		-- only when the parts come back to the track: a pelvis that has gone elsewhere does not
+		if not B.keyed.p0 then fill(B.f1, B.after, B.f1 + 2, (B.after or 0) - 1) end
+	end
+
+	frame = math.Clamp(frame, B.f0, B.f1)
+	local st = resolveProp(ent, B.base, frame)
+	if not st then return false end
+	local vals = {}
+	if rag then
+		local an = {}
+		for _, b in ipairs(bones) do
+			if SPeditor.ValidVec(b[2]) and SPeditor.ValidAng(b[3]) then an[b[1]] = b end
+		end
+		local root = { p = st.pos, a = st.ang }
+		if B.chosen.p0 and an[0] then root = { p = lerpV(st.pos, an[0][2], w), a = slerp(st.ang, an[0][3], w) } end
+		if B.keyed.p0 then vals.p0 = root end
+		-- places relative to the root body, as the keys keep them
+		local new = { [0] = { p = vector_origin, a = angle_zero } }
+		local phys = st.phys or {}
+		for _, i in ipairs(B.order) do
+			local j = B.links[i]
+			local bi, bj = phys[i], j == 0 and new[0] or phys[j]
+			if bi and bj and new[j] then
+				local lp, la = WorldToLocal(bi.p, bi.a, bj.p, bj.a)
+				if B.chosen["p" .. i] and an[i] and an[j] then
+					local _, ta = WorldToLocal(vector_origin, an[i][3], vector_origin, an[j][3])
+					la = slerp(la, ta, w)
+				end
+				local np, na = LocalToWorld(lp, la, new[j].p, new[j].a)
+				new[i] = { p = np, a = na }
+				if B.keyed["p" .. i] then vals["p" .. i] = new[i] end
+			end
+		end
+	elseif move and SPeditor.ValidVec(move) and op.base then
+		vals.p0 = { p = lerpV(st.pos, op.base + move, w), a = st.ang }
+	end
+	local shift = {}
+	for _, sh in ipairs(shifts) do
+		if SPeditor.ValidVec(sh[2]) and sh[2]:Length() < 4096 then shift[sh[1]] = sh[2] end
+	end
+	for _, b in ipairs(soft) do
+		local part = "b" .. b[1]
+		if B.chosen[part] and SPeditor.ValidAng(b[2]) then
+			local z = (st.bones or {})[b[1]] or ZERO_BONE
+			vals[part] = { p = shift[b[1]] and lerpV(z.p, shift[b[1]], w) or z.p, a = slerp(z.a, b[2], w), s = z.s }
+		end
+	end
+	put(frame, vals, st)
+	-- the order is not sorted for every frame of a long bake
+	B.n = (B.n or 0) + 1
+	if last or B.n % 32 == 1 then
+		reorder(B.tr)
+		B.tr.stamp = (B.tr.stamp or 0) + 1
+	end
+	if last then op.parts = nil end
+	return true
+end
+
 -- Baking a model animation: the client computes bones on its copy of the model and
 -- sends them one frame per message; the server applies the bones and takes a key at once.
 COMP:NetReceive("Bake", function(ply)
@@ -3168,6 +3595,13 @@ COMP:NetReceive("Bake", function(ply)
 	-- shifts of root bones (a model without physics: nothing else moves it)
 	local shifts = {}
 	for i = 1, net.ReadUInt(8) do shifts[i] = { net.ReadUInt(16), SPeditor.ReadVecF() } end
+	-- (fork) the way the animation itself has gone so far (a model without physics), and the centre:
+	-- 0 — as the object has it, 1 — stays, 2 — follows the skeleton
+	local move = net.ReadBool() and SPeditor.ReadVecF() or nil
+	local center = net.ReadUInt(2)
+	-- (fork) only some parts of the body take the animation (bakeParts)
+	local weight, partStr = nil, nil
+	if net.ReadBool() then weight, partStr = math.Clamp(net.ReadFloat(), 0, 1), net.ReadString() end
 	if not IsValid(ent) or S.IsAux(ent) then return end
 	local rag = S.IsRagdoll(ent)
 	if not rag and ent:GetBoneCount() < 2 then return end
@@ -3175,24 +3609,48 @@ COMP:NetReceive("Bake", function(ply)
 	local uid = ent.SPeditor_UID
 	local op = opBefore(ply, id, uid)
 	local max = ent:GetPhysicsObjectCount()
-	if rag then
+	if rag and not weight then
 		for _, b in ipairs(bones) do
 			if b[1] < max then setPhys(ent:GetPhysicsObjectNum(b[1]), b[2], b[3]) end
 		end
 	end
 	local nb = ent:GetBoneCount()
-	for _, b in ipairs(soft) do
+	for _, b in ipairs(weight and {} or soft) do
 		if b[1] < nb and SPeditor.ValidAng(b[2]) then ent:ManipulateBoneAngles(b[1], b[2]) end
 	end
-	if not rag then
+	if not rag and move and SPeditor.ValidVec(move) then
+		if not op.base then
+			if center == 1 and ent:GetNW2Bool("SPeditor_CtrFollow", false) and setCenter(ply, op, ent, false) then SA.ApplyAll(ply, a.cur) end
+			op.base = ent:GetPos()
+			-- the place already holds the skeleton's way: the next animation goes on from where the
+			-- character stands, at the height the model itself was put at
+			local tr = a.tracks[uid]
+			local c = tr and ent:GetNW2Bool("SPeditor_CtrFollow", false) and ctrAt(tr, a.cur or 0)
+			if c then
+				local s, c0 = ctrScale(ent, {}), vector_origin
+				local main = rootBones(ent)[1]
+				for _, sh in ipairs(shifts) do if sh[1] == main then c0 = sh[2] end end
+				local d = Vector(c0.x * s.x, c0.y * s.y, c.z * s.z)
+				d:Rotate(ent:GetAngles())
+				op.base = op.base - d
+			end
+		end
+		if not weight and not ent.SPeditor_Attach then S.SetTransform(ent, op.base + move, ent:GetAngles()) end
+	end
+	if weight then
+		if ent.SPeditor_Attach then move = nil end
+		if not bakeParts(ply, op, ent, frame, weight, partStr, bones, soft, shifts, move, last) then return end
+	end
+	if not rag and not weight then
 		for _, sh in ipairs(shifts) do
 			if sh[1] < nb and SPeditor.ValidVec(sh[2]) and sh[2]:Length() < 4096 then ent:ManipulateBonePosition(sh[1], sh[2]) end
 		end
 	end
-	if rag then S.SnapRigid(ent) end
-	setKey(ply, ent, math.min(frame, a.frames), "linear")
+	if rag and not weight then S.SnapRigid(ent) end
+	if not weight then setKey(ply, ent, math.min(frame, a.frames), "linear") end
 	-- the track after the edit: copied now and then, not for every frame of a long bake
 	op.bakes = (op.bakes or 0) + 1
+	if last and not rag and (not weight or move) and (center == 2 or (center == 0 and ent:GetNW2Bool("SPeditor_CtrFollow", false))) then setCenter(ply, op, ent, true) end
 	if last or op.bakes % 32 == 1 then opAfter(ply, op, uid) end
 	if last then
 		SA.SendSummary(ply)
@@ -3230,9 +3688,38 @@ COMP:NetReceive("Lip", function(ply)
 		shapes[i] = sh
 	end
 	local ent = S.FindUID(ply, uid)
-	if not IsValid(ent) or S.IsAux(ent) or #shapes == 0 then return end
-	local map = SA.MouthMap(ent)
-	if not map then S.Notice(ply, "#sa_lip_noface", 1) return end
+	if not IsValid(ent) or S.IsAux(ent) then return end
+	local map, lp = SA.MouthMap(ent), SA.LipParts(ent)
+	if not map or not lp then S.Notice(ply, "#sa_lip_noface", 1) return end
+	if #shapes == 0 then
+		-- (fork) the lip sync taken off: its keys go, the whole face keys have their mouths back
+		local a = anim(ply)
+		local fid = SA.FaceTrack(uid)
+		local old = a.tracks[fid]
+		local op = opBefore(ply, id, fid)
+		if old then
+			local tr = { keys = {}, order = {} }
+			for f, k in pairs(old.keys) do
+				local st, pe, keep = table.Copy(k.st), k.pe and table.Copy(k.pe) or nil, true
+				if SA.IsLipKey(lp, st.only, st.skip, pe) and st.only then
+					for part in pairs(lp.set) do keep = dropPart(st, part) end
+				elseif st.skip then
+					for part in pairs(lp.set) do st.skip[part] = nil end
+					if next(st.skip) == nil then st.skip = nil end
+				end
+				if keep then
+					for part in pairs(lp.set) do if pe then pe[part] = nil end end
+					tr.keys[f] = { e = k.e, bz = k.bz, pe = pe and next(pe) and pe or nil, st = st }
+				end
+			end
+			reorder(tr)
+			a.tracks[fid] = #tr.order > 0 and tr or nil
+		end
+		opAfter(ply, op, fid)
+		SA.SendSummary(ply)
+		SA.ApplyAll(ply, a.cur)
+		return
+	end
 	local a = anim(ply)
 	local fid = SA.FaceTrack(uid)
 	local op = opBefore(ply, id, fid)
@@ -3254,45 +3741,89 @@ COMP:NetReceive("Lip", function(ply)
 		end
 	end
 	reorder(tr)
-	local src = #tr.order > 0 and copyTrack(tr) or nil
 
 	table.sort(shapes, function(x, y) return x.f < y.f end)
-	-- the mouth of the lip sync at any frame of its span (between two shapes: in a straight line)
-	local function mouthAt(frame)
-		local lo, hi = shapes[1], shapes[#shapes]
-		for i = 1, #shapes - 1 do
-			if shapes[i].f <= frame and shapes[i + 1].f >= frame then lo, hi = shapes[i], shapes[i + 1] break end
-		end
-		local u = hi.f > lo.f and math.Clamp((frame - lo.f) / (hi.f - lo.f), 0, 1) or 0
+	-- (fork) the keys of the lip sync hold the mouth alone: a row of their own on the timeline, and
+	-- the expressions of the face keep their keys. The mouth shape as the values of its sliders.
+	local function mouth(ch)
 		local out = {}
-		for j = 1, nch do out[j] = lerpN(lo.c[j], hi.c[j], u) end
-		return out
-	end
-	local function stateAt(frame, ch)
-		local flex = src and flexAt(src, frame) or table.Copy(face.flex)
 		for fl, wts in pairs(map) do
 			local w = 0
 			for j = 1, nch do w = w + (ch[j] or 0) * (wts[j] or 0) end
 			-- two-sided controllers go below zero (the TF2 mercenaries' phonemes, b0.2.5)
 			local mn, mx = ent:GetFlexBounds(fl)
 			w = math.Clamp(w, mn or 0, mx or 1)
-			flex[fl] = math.abs(w) > 0.001 and w or nil
+			out["f" .. fl] = math.abs(w) > 0.001 and w or 0
 		end
-		return { kind = "face", pos = face.pos, ang = face.ang, flex = flex }
+		return out
 	end
 
 	local f0, f1 = shapes[1].f, shapes[#shapes].f
-	-- keys already inside the span keep the rest of their face, the mouth is that of the lip sync
+	-- the span of the sound: the mouth is the lip sync's there. Keys of an older lip sync go, whole
+	-- face keys leave the mouth out (their own mouth stays in them for SA.ClearLip).
 	for f, k in pairs(tr.keys) do
-		if f > f0 and f < f1 then tr.keys[f] = { e = k.e, bz = k.bz, st = stateAt(f, mouthAt(f)) } end
+		if f >= f0 and f <= f1 then
+			local st, left = table.Copy(k.st), true
+			for part in pairs(lp.set) do
+				if defines(st, part) or not st.only then left = dropPart(st, part) end
+			end
+			local pe = k.pe and table.Copy(k.pe) or nil
+			for part in pairs(lp.set) do if pe then pe[part] = nil end end
+			tr.keys[f] = left and { e = k.e, bz = k.bz, pe = pe and next(pe) and pe or nil, st = st } or nil
+		end
 	end
+	reorder(tr)
+	-- a lip sync made before it had keys of its own wrote the whole face into every key: those that
+	-- say nothing new about the rest of the face go too
+	local function restOf(st)
+		local out = { eye = st.eye and tostring(st.eye) or "" }
+		for fl, w in pairs(st.flex or {}) do if not map[fl] and math.abs(w) > 0.001 then out[fl] = w end end
+		return out
+	end
+	local function same(x, y)
+		if x.eye ~= y.eye then return false end
+		for fl, w in pairs(x) do if fl ~= "eye" and math.abs(w - (y[fl] or 0)) > 0.002 then return false end end
+		for fl, w in pairs(y) do if fl ~= "eye" and math.abs(w - (x[fl] or 0)) > 0.002 then return false end end
+		return true
+	end
+	local full = {}
+	for _, f in ipairs(tr.order) do if not tr.keys[f].st.only then full[#full + 1] = f end end
+	local prev = full[1]
+	for i = 2, #full - 1 do
+		local f = full[i]
+		local k = tr.keys[f]
+		local mid = restOf(k.st)
+		if f >= f0 and f <= f1 and k.e == "ease" and same(mid, restOf(tr.keys[prev].st)) and same(mid, restOf(tr.keys[full[i + 1]].st)) then
+			tr.keys[f] = nil
+		else
+			prev = f
+		end
+	end
+	-- the rest of the face needs a whole key to stand on (setKey does the same)
+	if #full == 0 then
+		local st = { kind = "face", pos = face.pos, ang = face.ang, flex = table.Copy(face.flex), eye = face.eye }
+		if f0 <= 0 then for part in pairs(lp.set) do dropPart(st, part) end end
+		tr.keys[0] = { e = "ease", st = st }
+	end
+	reorder(tr)
+	local n = #tr.order
 	for _, sh in ipairs(shapes) do
 		local f = sh.f
 		-- the part of the sound past the end of the animation is not heard: no keys there
 		if f > a.frames then break end
-		if not tr.keys[f] and #tr.order >= SA.MAX_KEYS then break end
-		tr.keys[f] = { e = "ease", st = stateAt(f, sh.c) }
-		tr.order[#tr.order + 1] = f
+		local k = tr.keys[f]
+		if not k then
+			if n >= SA.MAX_KEYS then break end
+			n = n + 1
+			k = { e = "ease", st = emptyPart(face.pos, face.ang, "face") }
+			tr.keys[f] = k
+		end
+		k.pe = k.pe or {}
+		k.pe[lp.first] = "ease"
+		for part, w in pairs(mouth(sh.c)) do
+			putPart(k.st, part, w)
+			if not k.st.only then k.pe[part] = "ease" end
+		end
 	end
 	reorder(tr)
 	a.tracks[fid] = tr
@@ -3514,6 +4045,8 @@ local function validState(st)
 		return isnumber(st.fov)
 	elseif st.kind == "effect" then
 		return isnumber(st.time)
+	elseif st.kind == "vis" then
+		return st.vis == 0 or st.vis == 1 or st.vis == 2 or st.vis == 3
 	elseif st.kind == "face" then
 		st.flex = istable(st.flex) and st.flex or {}
 		for id, w in pairs(st.flex) do
@@ -3551,6 +4084,7 @@ local function validState(st)
 		if st.col ~= nil and not (istable(st.col) and isnumber(st.col[1]) and isnumber(st.col[2]) and isnumber(st.col[3]) and isnumber(st.col[4])) then
 			st.col = nil
 		end
+		if st.ctr ~= nil and not SPeditor.ValidVec(st.ctr) then st.ctr = nil end
 		if not isnumber(st.skin) then st.skin = nil end
 		if st.eye ~= nil and not SPeditor.ValidVec(st.eye) then st.eye = nil end
 		if not isstring(st.mat) or #st.mat > 160 then st.mat, st.sub, st.tints = nil, nil, nil end
@@ -3577,10 +4111,10 @@ local function sceneSave(ply, ctx)
 	local a = A[ply]
 	if not a or (next(a.tracks) == nil and #(a.sounds or {}) == 0 and #(a.cuts or {}) == 0 and next(a.world or {}) == nil
 		and #(a.groups or {}) == 0) then return nil end
-	local tracks, faces = {}, {}
+	local tracks, faces, vis = {}, {}, {}
 	for id, tr in pairs(a.tracks) do
 		local face = SA.IsFaceTrack(id)
-		local ent = S.FindUID(ply, face and (id - SA.FACE) or id)
+		local ent = S.FindUID(ply, SA.TrackBase(id))
 		local index = ent and ctx.indexOf[ent]
 		if index then
 			local keys = {}
@@ -3598,7 +4132,7 @@ local function sceneSave(ply, ctx)
 				keys[tostring(f)] = { e = k.e, bz = k.bz, pe = k.pe, st = enc(st) }
 			end
 			keys = SA.MapToPages(keys)
-			if face then faces[tostring(index)] = keys else tracks[tostring(index)] = keys end
+			if SA.IsVisTrack(id) then vis[tostring(index)] = keys elseif face then faces[tostring(index)] = keys else tracks[tostring(index)] = keys end
 		end
 	end
 	-- sounds refer to their object by its number in the scene too (0 — no object)
@@ -3646,7 +4180,7 @@ local function sceneSave(ply, ctx)
 			world.items[tostring(id)] = { c = w.c, k = k }
 		end
 	end
-	return { version = 1, cuts = next(cuts) and cuts or nil, groups = next(groups) and groups or nil, marks = a.marks and #a.marks > 0 and a.marks or nil, markSets = a.markSets and #a.markSets > 0 and a.markSets or nil, clips = a.clips and #a.clips > 0 and a.clips or nil, fps = a.fps, frames = a.frames, frame = math.floor(a.cur + 0.5), loop = a.loop, bounce = a.bounce, tracks = tracks, faces = next(faces) and faces or nil,
+	return { version = 1, vis = next(vis) and vis or nil, cuts = next(cuts) and cuts or nil, groups = next(groups) and groups or nil, marks = a.marks and #a.marks > 0 and a.marks or nil, markSets = a.markSets and #a.markSets > 0 and a.markSets or nil, clips = a.clips and #a.clips > 0 and a.clips or nil, fps = a.fps, frames = a.frames, frame = math.floor(a.cur + 0.5), loop = a.loop, bounce = a.bounce, tracks = tracks, faces = next(faces) and faces or nil,
 		sounds = sounds, proc = next(proc) and proc or nil, world = world }
 end
 
@@ -3666,7 +4200,7 @@ local function sceneLoad(ply, data, ctx)
 		a.frames = math.Clamp(math.floor(SPeditor.Num(data.frames, 96)), 1, SA.MAX_FRAMES)
 		a.loop   = data.loop and true or false
 		a.bounce = data.bounce and true or nil
-		local function loadTracks(list, face)
+		local function loadTracks(list, trackOf, vis)
 			for index, keys in pairs(istable(list) and list or {}) do
 				keys = SA.MapFromPages(keys)
 				local ent = ctx.ents[tonumber(index)]
@@ -3683,7 +4217,7 @@ local function sceneLoad(ply, data, ctx)
 								code = math.floor(tonumber(att.code)), lp = SPeditor.ValidVec(att.lp) and att.lp or nil,
 								la = SPeditor.ValidAng(att.la) and att.la or nil } or nil
 						end
-						if f and f >= 0 and f <= a.frames and n < SA.MAX_KEYS and validState(st) then
+						if f and f >= 0 and f <= a.frames and n < SA.MAX_KEYS and validState(st) and (st.kind == "vis") == (vis or false) then
 							local bz = k.e == "bezier" and istable(k.bz) and SA.ParseBezier(table.concat(k.bz, ",")) or nil
 							local e = (k.e == "bezier" and not bz) and "ease" or (SA.ValidEase(k.e) and k.e or "ease")
 							local pe
@@ -3703,13 +4237,14 @@ local function sceneLoad(ply, data, ctx)
 						for _, k in pairs(tr.keys) do
 						end
 						reorder(tr)
-						a.tracks[face and SA.FaceTrack(ent.SPeditor_UID) or ent.SPeditor_UID] = tr
+						a.tracks[trackOf and trackOf(ent.SPeditor_UID) or ent.SPeditor_UID] = tr
 					end
 				end
 			end
 		end
-		loadTracks(data.tracks, false)
-		loadTracks(data.faces, true)
+		loadTracks(data.tracks)
+		loadTracks(data.faces, SA.FaceTrack)
+		loadTracks(data.vis, SA.VisTrack, true)
 		local sounds = {}
 		for _, c in ipairs(istable(data.sounds) and data.sounds or {}) do
 			if istable(c) then
@@ -4931,6 +5466,7 @@ local function smhImport(ply, id, src, entName, ent, opts)
 		count = count + 1
 	end
 	reorder(tr)
+	if ent:GetNW2Bool("SPeditor_CtrFollow", false) then setCenter(ply, op, ent, true) end
 	opAfter(ply, op, uid)
 	if next(faceKeys) then
 		local fid = SA.FaceTrack(uid)
@@ -5223,6 +5759,8 @@ COMP:NetReceive("Phys", function(ply)
 	-- the face is animated the same way on both
 	a.tracks[SA.FaceTrack(nu)] = a.tracks[SA.FaceTrack(ou)]
 	a.tracks[SA.FaceTrack(ou)] = nil
+	a.tracks[SA.VisTrack(nu)] = a.tracks[SA.VisTrack(ou)]
+	a.tracks[SA.VisTrack(ou)] = nil
 	S.RemoveWithRecord(ply, old)
 	SA.SendSummary(ply)
 	SA.ApplyAll(ply, a.cur)

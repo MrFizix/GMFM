@@ -234,9 +234,11 @@ SPeditor.Hook("Think", "GMFM.Cloak", function()
 	local objs
 	for t, st in pairs(active) do
 		local list = {}
+		st.objs = {}
 		local function add(o)
 			if o.SPHidden or want[o] then return end
 			want[o] = true
+			st.objs[#st.objs + 1] = o
 			local d = drawableOf(o)
 			if IsValid(d) then list[#list + 1] = d end
 		end
@@ -481,6 +483,9 @@ SPeditor.Hook("PostDrawTranslucentRenderables", "GMFM.Cloak", function(depth, sk
 		render.UpdateRefractTexture()
 	end
 	for _, st in pairs(active) do
+		-- what is hidden in this view only is left out of it (the eye and the camera of the list)
+		local all = st.list
+		st.list = all and not C.HiddenNow(st.fx) and C.SeenNow(all) or nil
 		if st.list and #st.list > 0 then
 			local ok, err = pcall(drawOne, st, editorView)
 			if not ok then
@@ -491,6 +496,7 @@ SPeditor.Hook("PostDrawTranslucentRenderables", "GMFM.Cloak", function(depth, sk
 				ErrorNoHalt("[GM:FM] invisibility: " .. tostring(err) .. "\n")
 			end
 		end
+		st.list = all
 	end
 	-- the selected invisibility shows its object: a line from the effect to it
 	if editorView and CL.IsCloak(C.selected) then
@@ -824,6 +830,10 @@ end
 -- the Effects window and the ASE find it in the list of the effects of their own kind (cl_effects.lua)
 SPeditor.Effects.RegisterKind("cloak", {
 	folder = "cloak_folder", hint = "cloak_hint", icon = "icon16/user_gray.png",
+	PassObjects = function(fx)
+		for _, st in pairs(active) do if st.fx == fx then return st.objs or {} end end
+		return {}
+	end,
 	List = CL.List, Spawn = CL.Spawn, BaseName = CL.BaseName, Presets = CL.Presets, Controls = CL.Controls, Preview = CL.Preview,
 	-- one invisibility for another keeps its colour
 	Replace = function(ent, item)

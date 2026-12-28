@@ -1153,7 +1153,7 @@ local function marqueeObjects(m)
 	local out = {}
 	for _, obj in ipairs(C.BuildEntityList()) do
 		local e = obj.ent
-		if IsValid(e) and e ~= C.camera.viewEnt and not C.IsLocked(e) and not C.IsHidden(e) then
+		if IsValid(e) and e ~= C.camera.viewEnt and not C.IsLocked(e) and not C.HiddenNow(e) then
 			local x, y, vis = C.ProjectToViewport(C.CenterOf(e))
 			if vis and x >= x0 and x <= x1 and y >= y0 and y <= y1 then out[#out + 1] = e end
 		end

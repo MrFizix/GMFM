@@ -381,6 +381,8 @@ local function buildTimeline(page)
 			if SA.tracks[uid] then set[uid] = true n = n + 1 end
 			local fid = SA.FaceTrack(uid)
 			if SA.tracks[fid] then set[fid] = true n = n + 1 end
+			local vid = SA.VisTrack(uid)
+			if SA.tracks[vid] then set[vid] = true n = n + 1 end
 		end
 		return n > 0 and set or nil
 	end
@@ -590,14 +592,16 @@ local function buildTimeline(page)
 
 	-- (b0.2.6-misc.1) the Face row opened out: a row for every face slider that changes between the face
 	-- keys or has keys of its own; a key dragged there takes only that slider along
-	local function sliderRows(ent, fid)
+	-- lp, mouth (fork): with a lip sync its sliders are under its own row (mouth = true), the rest here
+	local function sliderRows(ent, fid, lp, mouth)
 		local str = SA.moving and SA.moving[fid]
 		local own = SA.OwnParts(fid)
 		if own then str = str and (str .. "," .. own) or own end
 		local ids, seen = {}, {}
 		for idx in string.gmatch(str or "", "f(%d+)") do
 			local i = tonumber(idx)
-			if i < ent:GetFlexNum() and not seen[i] then
+			local own2 = lp == nil or (lp.set["f" .. i] == true) == (mouth or false)
+			if i < ent:GetFlexNum() and not seen[i] and own2 then
 				seen[i] = true
 				ids[#ids + 1] = i
 			end
@@ -611,7 +615,7 @@ local function buildTimeline(page)
 		end
 		table.sort(ids, function(x, y) return sortKey[x] < sortKey[y] end)
 		-- (b0.2.6-misc.1) where the eyes look: a row of its own at the top
-		if string.find(str or "", "e0", 1, true) then partRow(ent, fid, "e0", L("sa_eyes_row"), nil, true) end
+		if string.find(str or "", "e0", 1, true) and not mouth then partRow(ent, fid, "e0", L("sa_eyes_row"), nil, true) end
 		for _, i in ipairs(ids) do partRow(ent, fid, "f" .. i, ent:GetFlexName(i) or ("#" .. i), nil, true) end
 	end
 
@@ -847,7 +851,8 @@ local function buildTimeline(page)
 			local uid = SA.UID(ent)
 			if uid == 0 or seen[uid] then return end
 			local fid = SA.FaceTrack(uid)
-			if not (always or SA.tracks[uid] or SA.tracks[fid]) then return end
+			local vid = SA.VisTrack(uid)
+			if not (always or SA.tracks[uid] or SA.tracks[fid] or SA.tracks[vid]) then return end
 			seen[uid] = true
 			-- canExpand: a model whose keys move some part — the arrow / a double click opens it out
 			local canExpand = ((SA.moving and SA.moving[uid]) or SA.OwnParts(uid)) ~= nil
@@ -864,11 +869,33 @@ local function buildTimeline(page)
 			end
 			-- the face track goes right under its object
 			if SA.tracks[fid] then
+				-- (fork) the keys of a lip sync have a row of their own, right under the face
+				local lp = not C.IsAux(ent) and SA.LipParts(ent) or nil
+				local lip, rest = {}, {}
+				for _, k in ipairs(lp and SA.tracks[fid] or {}) do
+					local is = SA.IsLipKey(lp, k.only, k.skip, k.pe)
+					if is then lip[#lip + 1] = k end
+					-- a key that holds more than the mouth is the face's as well
+					local more = not is or not k.only
+					for part in pairs(is and k.only or {}) do if not lp.set[part] then more = true end end
+					if more then rest[#rest + 1] = k end
+				end
+				if #lip == 0 then lp = nil end
 				local fCan = ((SA.moving and SA.moving[fid]) or SA.OwnParts(fid)) ~= nil
 				local fOpen = fCan and SA.IsExpanded(fid)
-				rows[#rows + 1] = { uid = fid, owner = uid, face = true, ent = ent, name = L("sa_face_row"), keys = SA.tracks[fid], indent = indent,
-					canExpand = fCan, expanded = fOpen }
-				if fOpen then sliderRows(ent, fid) end
+				rows[#rows + 1] = { uid = fid, owner = uid, face = true, ent = ent, name = L("sa_face_row"), keys = lp and rest or SA.tracks[fid], indent = indent,
+					canExpand = fCan, expanded = fOpen, withLip = lp ~= nil }
+				if fOpen then sliderRows(ent, fid, lp) end
+				if lp then
+					local key = fid .. "|lip"
+					rows[#rows + 1] = { uid = fid, owner = uid, face = true, bone = true, group = true, lip = true, ent = ent, parts = lp.list,
+						name = L("sa_lip_row"), keys = lip, indent = indent, depth = 1, canExpand = true, expanded = SA.expanded[key] == true, openKey = key }
+					if SA.expanded[key] then sliderRows(ent, fid, lp, true) end
+				end
+			end
+			-- (fork) the visibility keys: the eye and the camera of the object list
+			if SA.tracks[vid] then
+				rows[#rows + 1] = { uid = vid, owner = uid, vis = true, ent = ent, name = L("sa_vis_row"), keys = SA.tracks[vid] }
 			end
 			for i = first + 1, #rows do rows[i].indent = indent end
 		end
@@ -887,6 +914,7 @@ local function buildTimeline(page)
 					head.n = head.n + 1
 					for _, k in ipairs(SA.tracks[u] or {}) do frames[k.f] = true end
 					for _, k in ipairs(SA.tracks[SA.FaceTrack(u)] or {}) do frames[k.f] = true end
+					for _, k in ipairs(SA.tracks[SA.VisTrack(u)] or {}) do frames[k.f] = true end
 					if g.open then objectRows(obj.ent, obj.name, true, 1) else seen[u] = true end
 				end
 			end
@@ -1090,6 +1118,8 @@ local function buildTimeline(page)
 	end
 	local CUT_COLORS = { Color(70, 120, 200), Color(190, 110, 50), Color(80, 160, 90), Color(160, 80, 170), Color(170, 150, 60), Color(60, 150, 160) }
 	local matFace = Material("icon16/emoticon_smile.png")
+	local matEye, VIS_VIEW, VIS_REND = Material("icon16/eye.png"), Color(90, 160, 220, 170), Color(220, 150, 70, 170)
+	local matLip, LIP_BAND = Material("icon16/comments.png"), Color(200, 110, 160, 110)
 	local matGroup = Material("icon16/folder_table.png")
 	local matOpen, matShut = Material("icon16/bullet_toggle_minus.png"), Material("icon16/bullet_toggle_plus.png")
 
@@ -1103,7 +1133,7 @@ local function buildTimeline(page)
 	local function rowBaseUID(row)
 		if not row then return 0 end
 		if row.owner then return row.owner end
-		return SA.IsFaceTrack(row.uid) and (row.uid - SA.FACE) or row.uid
+		return SA.TrackBase(row.uid)
 	end
 	local function drawTrackFlags(row, y, RH)
 		local uid = rowBaseUID(row)
@@ -1200,15 +1230,15 @@ local function buildTimeline(page)
 			elseif row.bone then
 				lit = false
 			else
-				lit = row.uid == selUID or (row.face and row.owner == selUID)
+				lit = row.uid == selUID or ((row.face or row.vis) and row.owner == selUID)
 			end
 			if lit then
 				surface.SetDrawColor(COL.SEL)
 				surface.DrawRect(0, y, NAME_W, RH)
 			end
-			if row.face and not row.slider then
+			if row.vis or (row.face and not row.slider and not row.lip) then
 				surface.SetDrawColor(255, 255, 255, 255)
-				surface.SetMaterial(matFace)
+				surface.SetMaterial(row.vis and matEye or matFace)
 				local is = UI.IconSize(RH + 2)
 				surface.DrawTexturedRect(8, y + math.floor((RH - is) / 2), is, is)
 			end
@@ -1418,6 +1448,28 @@ local function buildTimeline(page)
 				surface.DrawRect(20, y + 2, 1, RH / 2 - 2)
 				surface.DrawRect(20, y + RH / 2, 8, 1)
 				draw.SimpleText(row.name, "SPeditor.Small", 32, y + RH / 2, COL.TEXT, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+			elseif row.lip then
+				-- (fork) the lip sync: its arrow and icon, and a band under every stretch of speech
+				local lx, is = branchX(row), UI.IconSize(RH + 2)
+				surface.SetDrawColor(255, 255, 255, 255)
+				surface.SetMaterial(row.expanded and matOpen or matShut)
+				surface.DrawTexturedRect(lx + 6, y + math.floor((RH - is) / 2), is, is)
+				surface.SetMaterial(matLip)
+				surface.DrawTexturedRect(lx + 8 + is, y + math.floor((RH - is) / 2), is, is)
+				draw.SimpleText(row.name, "SPeditor.Small", lx + 12 + is * 2, y + RH / 2, COL.TEXT, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
+				clip(true)
+				local a
+				for i, k in ipairs(row.keys) do
+					a = a or k.f
+					local nxt = row.keys[i + 1]
+					if not nxt or nxt.f - k.f > SA.fps then
+						local x0, x1 = frameX(a, w), frameX(k.f, w)
+						surface.SetDrawColor(LIP_BAND)
+						surface.DrawRect(x0, y + 2, math.max(x1 - x0, 2), RH - 4)
+						a = nil
+					end
+				end
+				clip(false)
 			elseif row.bone then
 				-- a bone of the object above (a face slider: of the Face row above, one step further in;
 				-- a bone in a group: a step further in per group)
@@ -1441,7 +1493,7 @@ local function buildTimeline(page)
 					surface.SetDrawColor(COL.BORDER)
 					surface.DrawRect(8, y, 1, RH)
 				end
-				local tx = (row.face and 28 or 8) + ind
+				local tx = ((row.face or row.vis) and 28 or 8) + ind
 				if row.canExpand then
 					-- opened out: a row per moving part below (a double click on the name, or the arrow)
 					local is = UI.IconSize(RH + 2)
@@ -1462,6 +1514,15 @@ local function buildTimeline(page)
 			local cy = y + RH / 2
 			local keys = row.keys
 			clip(true)
+			if row.vis then
+				-- the upper band: seen in the viewports, the lower one: seen in the render
+				for i, k in ipairs(keys) do
+					local x0 = frameX(i == 1 and 0 or k.f, w)
+					local x1 = frameX(keys[i + 1] and keys[i + 1].f or math.max(SA.frames, k.f), w)
+					if k.vis == 0 or k.vis == 2 then surface.SetDrawColor(VIS_VIEW) surface.DrawRect(x0, y + 2, x1 - x0, RH / 2 - 3) end
+					if k.vis == 0 or k.vis == 1 then surface.SetDrawColor(VIS_REND) surface.DrawRect(x0, y + RH / 2 + 1, x1 - x0, RH / 2 - 3) end
+				end
+			end
 			local runFrom, runHold
 			for n, k in ipairs(keys) do
 				local nxt = keys[n + 1]
@@ -1612,6 +1673,13 @@ local function buildTimeline(page)
 		end
 	end
 
+	-- (fork) the four states of a visibility key
+	local function visOptions(m, ent, frame, cur)
+		for v = 0, 3 do
+			m:AddOption(L("sa_vis_" .. v), function() if IsValid(ent) then SA.SetVisKey(ent, v, frame) end end):SetChecked(v == cur)
+		end
+	end
+
 	-- the menu of a key; a key of a selection of several speaks for all of them
 	local function keyMenu(row, k)
 		local list = isSel(row.uid, k.f, row.parts) and selList() or {}
@@ -1622,9 +1690,13 @@ local function buildTimeline(page)
 			m:AddOption(string.format(L("sa_keys_n"), #list)):SetEnabled(false)
 			m:AddSpacer()
 		end
-		local em = m:AddSubMenu(L("sa_ease"))
-		for _, e in ipairs(SA.EASES) do
-			em:AddOption(L("sa_ease_" .. e), function() SA.SetEaseMany(list, e) end):SetChecked(not many and k.e == e)
+		if row.vis then
+			if not many then visOptions(m, row.ent, k.f, k.vis) end
+		else
+			local em = m:AddSubMenu(L("sa_ease"))
+			for _, e in ipairs(SA.EASES) do
+				em:AddOption(L("sa_ease_" .. e), function() SA.SetEaseMany(list, e) end):SetChecked(not many and k.e == e)
+			end
 		end
 		m:AddOption(L(many and "sa_copy_keys" or "sa_copy_key"), function() SA.keyClip = list end):SetIcon("icon16/page_copy.png")
 		m:AddSpacer()
@@ -1699,7 +1771,15 @@ local function buildTimeline(page)
 
 	local function rowMenu(row, frame)
 		local m = UI.Menu()
-		m:AddOption(L(row.group and "sa_grp_key_here" or (row.bone and "sa_bone_key_here" or "sa_key_here")) .. "  (" .. frame .. ")", function()
+		if row.vis then
+			m:AddOption(L("sa_vis_menu") .. "  (" .. frame .. ")"):SetEnabled(false)
+			visOptions(m, row.ent, frame)
+			m:AddSpacer()
+			m:AddOption(L("sa_vis_clear"), function() SA.ClearTrack(row.uid) end):SetIcon("icon16/cross.png")
+			m:Open()
+			return
+		end
+		m:AddOption(L(row.lip and "sa_lip_key_here" or row.group and "sa_grp_key_here" or (row.bone and "sa_bone_key_here" or "sa_key_here")) .. "  (" .. frame .. ")", function()
 			if not IsValid(row.ent) then return end
 			if row.face then SA.SetFaceKey({ row.ent }, frame, nil, row.parts) else SA.SetKey({ row.ent }, frame, nil, row.parts) end
 		end):SetIcon("icon16/key_add.png")
@@ -1712,6 +1792,12 @@ local function buildTimeline(page)
 				if o.SetChecked then o:SetChecked(SA.TlFlag(base, key)) end
 			end
 			m:AddSpacer()
+		end
+		-- (fork) the eye and the camera from this frame on
+		if not row.face and not row.bone and not row.elRow and IsValid(row.ent) and not C.IsCamera(row.ent) then
+			local vm, vo = m:AddSubMenu(L("sa_vis_menu") .. "  (" .. frame .. ")")
+			if vo and vo.SetIcon then vo:SetIcon("icon16/eye.png") end
+			visOptions(vm, row.ent, frame)
 		end
 		-- the face of a body row: its own keys
 		if not row.face and not row.bone and IsValid(row.ent) and not C.IsAux(row.ent) and row.ent:GetFlexNum() > 0 and not SA.HasFaceTrack(row.ent) then
@@ -1754,7 +1840,26 @@ local function buildTimeline(page)
 				or (string.format(L("sa_paste_keys"), #clip) .. "  (" .. first .. " → " .. frame .. ")")
 			m:AddOption(text, function() SA.MoveKeys(clip, frame - first, true) end):SetIcon("icon16/page_paste.png")
 		end
-		if #row.keys > 0 and row.bone then
+		if row.lip then
+			m:AddSpacer()
+			m:AddOption(L("sa_lip_clear"), function() if IsValid(row.ent) then SA.ClearLip(row.ent) end end):SetIcon("icon16/cross.png")
+		elseif row.withLip and #row.keys > 0 then
+			-- the face keys alone: the lip sync stays on its row
+			m:AddSpacer()
+			m:AddOption(L("sa_face_clear"), function()
+				local lp = SA.LipParts(row.ent)
+				local parts = { "e0" }
+				for i = 0, (IsValid(row.ent) and row.ent:GetFlexNum() or 0) - 1 do
+					if not (lp and lp.set["f" .. i]) then parts[#parts + 1] = "f" .. i end
+				end
+				local list = {}
+				for _, k in ipairs(row.keys) do
+					local lipToo = lp and SA.IsLipKey(lp, k.only, k.skip, k.pe)
+					list[#list + 1] = { uid = row.uid, f = k.f, parts = lipToo and table.concat(parts, ",") or nil }
+				end
+				SA.DeleteKeys(list)
+			end):SetIcon("icon16/cross.png")
+		elseif #row.keys > 0 and row.bone then
 			m:AddSpacer()
 			m:AddOption(L(row.group and "sa_grp_clear" or "sa_bone_clear"), function()
 				local list = {}
@@ -1821,6 +1926,11 @@ local function buildTimeline(page)
 				if IsValid(obj.ent) then add(obj.ent, obj.name) end
 			end
 			local lm, lo = m:AddSubMenu(L("sa_lip_menu"))
+			-- (fork) take it off the one who speaks
+			if IsValid(speaker) and SA.HasLip(speaker) then
+				lm:AddOption(L("sa_lip_clear"), function() SA.ClearLip(speaker) end):SetIcon("icon16/cross.png")
+				lm:AddSpacer()
+			end
 			if lo and lo.SetIcon then lo:SetIcon("icon16/comments.png") end
 			if #who == 0 then
 				lm:AddOption(L("sa_lip_nobody")):SetEnabled(false)
@@ -2122,7 +2232,7 @@ local function buildTimeline(page)
 		end
 		if mx < NAME_W then
 			-- (r1.0) the M / S / L boxes in the name column
-			if row and code == MOUSE_LEFT and mx >= NAME_W - 56 then
+			if row and not row.lip and code == MOUSE_LEFT and mx >= NAME_W - 56 then
 				local flag = flagAt(mx)
 				if flag then
 					SA.ToggleTlFlag(rowBaseUID(row), flag)
@@ -2153,7 +2263,7 @@ local function buildTimeline(page)
 				end
 				if code == MOUSE_RIGHT then rowMenu(row, round(SA.frame)) end
 				-- (b0.2.7, TobyCat) a double click on an object's name opens or closes its element tracks
-				if code == MOUSE_LEFT and row.uid > 0 and not row.face and not row.bone and not row.elRow then
+				if code == MOUSE_LEFT and row.uid > 0 and not row.face and not row.vis and not row.bone and not row.elRow then
 					if nameClick.uid == row.uid and RealTime() - nameClick.t < 0.4 then
 						SA.elOpen[row.uid] = (not SA.elOpen[row.uid]) or nil
 						nameClick = { uid = 0, t = 0 }
@@ -2411,9 +2521,14 @@ function SA.OpenImport(ent)
 	end
 	local old = Dock.ByKey("sa_import")
 	if IsValid(old) then old:Remove() end
-	local win, body = Dock.Create({ key = "sa_import", id = "sa_import", title = L("sa_imp_title"), w = 400, h = math.min(560, ScrH() - 160),
-			x = math.floor(ScrW() / 2 - 200), y = 120, dockable = false, icon = "icon16/film_add.png" })
-	win.minW, win.minH = UI.S(320), UI.S(320)
+	local win, body = Dock.Create({ key = "sa_import", id = "sa_import", title = L("sa_imp_title"), w = 690, h = math.min(600, ScrH() - 160),
+			x = math.floor(ScrW() / 2 - 345), y = 120, dockable = false, icon = "icon16/film_add.png" })
+	win.minW, win.minH = UI.S(520), UI.S(320)
+	-- (fork) the model playing the animation under the cursor (cl_saeditor_motion.lua)
+	local box = SA.PreviewBox(body)
+	box:Dock(RIGHT)
+	box:SetWide(UI.S(280))
+	box:DockMargin(2, 6, 6, 6)
 	local baseRemove = win.OnRemove
 	win.OnRemove = function(s)
 		if baseRemove then baseRemove(s) end
@@ -2425,15 +2540,33 @@ function SA.OpenImport(ent)
 	hint:SetAutoStretchVertical(true)
 	hint:DockMargin(8, 6, 8, 4)
 
-	local opts = { step = 2, loops = 1, speed = 1, root = true, forward = 0 }
+	local opts = { step = 2, loops = 1, speed = 1, root = true, forward = 0, center = SA.CenterForImport(ent) }
 	local foot = vgui.Create("DPanel", body)
 	foot:Dock(BOTTOM)
-	foot:SetTall(UI.S(166))
+	foot:SetTall(UI.S(214))
 	foot.Paint = function() end
+	-- (fork) what the preview shows: the line under the cursor, else the chosen one
+	local list, source
+	local function preview(line)
+		if not line and IsValid(list) then _, line = list:GetSelectedLine() end
+		if not IsValid(line) or not line.SPSeq or not IsValid(ent) then return nil end
+		return { ent = ent, seq = line.SPSeq.id, model = source, loop = opts.loops > 1 or opts.forward > 0, root = opts.root,
+			forward = opts.forward, speed = opts.speed, box = box }
+	end
+	win.SAMotionPreview = function() return preview() end
+	SA.PartsButton(foot, ent, function() return preview() end)
 	UI.Slider(foot, L("sa_imp_step"), 1, 6, 0, opts.step, function(v) opts.step = round(v) end)
 	UI.Slider(foot, L("sa_imp_loops"), 1, 8, 0, opts.loops, function(v) opts.loops = round(v) end)
 	UI.Slider(foot, L("sa_imp_speed"), 0.25, 2, 2, opts.speed, function(v) opts.speed = v end)
 	UI.Check(foot, L("sa_imp_root"), opts.root, function(v) opts.root = v end)
+	-- (fork) the centre of the model goes with the skeleton; a ragdoll's is always at the pelvis
+	local rag = C.IsRagdoll(ent)
+	local cc = UI.Check(foot, L("sa_ctr"), opts.center, function(v)
+		opts.center = v
+		RunConsoleCommand("gmfm_center_follow", v and "1" or "0")
+	end)
+	cc:SetTooltip(L(rag and "sa_ctr_rag" or "sa_ctr_tip"))
+	if rag then cc:SetEnabled(false) end
 	-- (b0.2.5) a walk or a run made in place goes forward at this speed (grounded root motion)
 	UI.Slider(foot, L("sa_imp_forward"), 0, 400, 0, opts.forward, function(v) opts.forward = round(v) end)
 		:SetTooltip(L("sa_imp_forward_tip"))
@@ -2445,7 +2578,7 @@ function SA.OpenImport(ent)
 	search:SetFont("SPeditor.Small")
 	search:SetPlaceholderText(L("sa_imp_search"))
 
-	local list = vgui.Create("DListView", body)
+	list = vgui.Create("DListView", body)
 
 	UI.StyleListView(list)
 	list:Dock(FILL)
@@ -2457,7 +2590,6 @@ function SA.OpenImport(ent)
 
 	-- whose animations are listed: the character's own or those of another model with the
 	-- same skeleton (a player model has every player animation, the ones addons add included)
-	local source = nil
 	local seqs = SA.SequenceList(ent)
 	local fill
 	local srcRow = vgui.Create("DPanel", body)
@@ -2511,7 +2643,9 @@ function SA.OpenImport(ent)
 		local q = string.lower(string.Trim(search:GetValue() or ""))
 		for _, sq in ipairs(seqs) do
 			if q == "" or string.find(string.lower(sq.name), q, 1, true) then
-				list:AddLine(sq.name, string.format("%.2f", sq.dur)).SPSeq = sq
+				local line = list:AddLine(sq.name, string.format("%.2f", sq.dur))
+				line.SPSeq = sq
+				line.SAMotionPreview = function() return preview(line) end
 			end
 		end
 	end
@@ -2537,6 +2671,7 @@ function SA.OpenImport(ent)
 				if not IsValid(e) then return end
 				local o = table.Copy(opts)
 				o.start, o.model = start, source
+				o.parts = SA.MotionParts()
 				local id = seq
 				if not source and e ~= ent and e:GetModel() ~= ent:GetModel() then id = e:LookupSequence(name) end
 				if not id or id < 0 then return end
@@ -3048,6 +3183,16 @@ COMP:AddMenu("object", function(m, ent)
 	sub:AddOption(L("sa_key"), function() SA.SetKey({ ent }) end):SetIcon("icon16/key_add.png")
 	if animatable(ent) then
 		sub:AddOption(L("sa_import"), function() SA.OpenImport(ent) end):SetIcon("icon16/film_add.png")
+		-- (fork) the same for every selected model
+		local rag, on = C.IsRagdoll(ent), SA.CenterOn(ent)
+		local co = sub:AddOption(L("sa_ctr"), function()
+			local list = { ent }
+			for _, e in ipairs(C.SelectionList()) do if e ~= ent and animatable(e) then list[#list + 1] = e end end
+			SA.SetCenter(list, not on)
+		end)
+		co:SetChecked(on)
+		co:SetTooltip(L(rag and "sa_ctr_rag" or "sa_ctr_tip"))
+		if rag then co:SetEnabled(false) end
 	end
 	if C.IsEffect(ent) then
 		-- an effect is played by keys of its moment (SA.PlayEffect)

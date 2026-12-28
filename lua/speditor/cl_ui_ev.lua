@@ -184,7 +184,7 @@ function UI.BuildElementViewer(host)
 		-- Flags
 		if not C.IsAux(ent) or C.IsEffect(ent) then
 			row("Flags", "renderable", "Boolean", nil, not C.IsHidden(ent),
-				function(v) C.SendFlags(ent, not tobool(v), C.IsLocked(ent)) end)
+				function(v) C.SetVisible(ent, tobool(v), tobool(v)) end)
 		end
 		row("Flags", "selectable", "Boolean", nil, not C.IsLocked(ent),
 			function(v) C.SendFlags(ent, C.IsHidden(ent), not tobool(v)) end)

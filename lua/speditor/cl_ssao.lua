@@ -366,6 +366,7 @@ function depthInto(rt, src, W, H, aspect)
 	-- came out with another field of view than the frame
 	-- the fog of the depth must be the editor's: other fog hooks (a map's own) are off meanwhile
 	local unmute = SPeditor.MuteOtherHooks({ "SetupWorldFog", "SetupSkyboxFog" })
+	local showBack = C.HideForPass()       -- (fork) hidden in this view only (cl_scene.lua)
 	cam.Start2D()
 	local ok, err = pcall(render.RenderView, {
 		origin = src.origin, angles = src.angles, fov = src.fov,
@@ -376,6 +377,7 @@ function depthInto(rt, src, W, H, aspect)
 		offcenter = R.OffCenter and R.OffCenter(src, W, H, aspect or (W / H)) or nil,
 	})
 	cam.End2D()
+	showBack()
 	unmute()
 	for _, e in ipairs(off) do
 		if e and IsValid(e) then e:SetNoDraw(false) end

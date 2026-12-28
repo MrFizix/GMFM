@@ -399,6 +399,8 @@ local function renderScene(rt, src, rw, rh, pass, wrap2D, fullbright, aspect)
 	guardShaderLib()
 	-- whatever follows the view (the sun's cascades, cl_env.lua) goes to this camera first
 	hook.Run("GMFM_PreView", src, pass)
+	-- (fork) what is hidden in this view only (the eye and the camera of the object list)
+	local showBack = C.HideForPass()
 	R.ownView = true
 	local ok, err = pcall(render.RenderView, {
 			origin = src.origin, angles = src.angles, fov = src.fov,
@@ -435,6 +437,7 @@ local function renderScene(rt, src, rw, rh, pass, wrap2D, fullbright, aspect)
 			if out ~= rt then R.Copy(out, rt) end
 		end
 	end
+	showBack()
 	if pass == "primary" then R.DrawHelpers(src, rw, rh) end
 	if wrap2D then cam.End2D() end
 	render.PopRenderTarget()
@@ -533,6 +536,9 @@ local function shootLook(state, pass)
 	if SPeditor.Export and SPeditor.Export.pending then return end
 	local FX = SPeditor.FX
 	local src = req.src
+	-- (fork) the Primary Viewport, and the Secondary one on the work camera, keep to the eye of the
+	-- object list; a scene camera in the Secondary Viewport shows what the render will (C.HiddenNow)
+	local eye = pass == "primary" or not IsValid(src.ent)
 	local W, H = C.GetRenderSize()
 	local aspect = req.aspect or (W / H)
 	local VP_W, VP_H = req.vw, req.vh
@@ -548,8 +554,8 @@ local function shootLook(state, pass)
 	local now = RealTime()
 	local vscale = R.ViewportScale()
 	local o, a = src.origin, src.angles
-	local sig = string.format("%.1f %.1f %.1f %.2f %.2f %.2f %.2f %d %s %s %.2f", o.x, o.y, o.z, a.p, a.y, a.r, src.fov, pw,
-		tostring(C.SceneTime and C.SceneTime() or 0), tostring(src.ent), vscale)
+	local sig = string.format("%.1f %.1f %.1f %.2f %.2f %.2f %.2f %d %s %s %.2f %d", o.x, o.y, o.z, a.p, a.y, a.r, src.fov, pw,
+		tostring(C.SceneTime and C.SceneTime() or 0), tostring(src.ent), vscale, C.VisSig())
 	if sig ~= state.sig then state.sig, state.changed = sig, now end
 	local busy = (C.ScenePlaying and C.ScenePlaying()) or input.IsMouseDown(MOUSE_LEFT) or input.IsMouseDown(MOUSE_RIGHT)
 	if busy then state.changed = now end
@@ -625,21 +631,21 @@ local function shootLook(state, pass)
 				local base = R.FXSource(src, fx)
 				local l = R.EngineLens(state.lens.dof, state.lens.done + 1, state.lens.n, pw, ph, base.fov)
 				l.pass, l.key = state.lens.done + 1, lkey
-				R.RequestEngineFrame(R.EngineLensSource(base, l), { fullbright = C.fullbright or GetConVar("gmfm_render_fullbright"):GetBool(),
+				R.RequestEngineFrame(R.EngineLensSource(base, l), { eye = eye, fullbright = C.fullbright or GetConVar("gmfm_render_fullbright"):GetBool(),
 					aspect = aspect, owner = look, lens = l })
 			end
 			return
 		end
 		state.lens = nil
 		if not E.want and not E.cur then
-			R.RequestEngineFrame(R.FXSource(src, fx), { fullbright = C.fullbright or GetConVar("gmfm_render_fullbright"):GetBool(),
+			R.RequestEngineFrame(R.FXSource(src, fx), { eye = eye, fullbright = C.fullbright or GetConVar("gmfm_render_fullbright"):GetBool(),
 				aspect = aspect, owner = look })
 			E.want.rest = resting
 		end
 		return
 	end
 
-	local opts = { fullbright = C.fullbright or GetConVar("gmfm_render_fullbright"):GetBool(), aspect = aspect }
+	local opts = { eye = eye, fullbright = C.fullbright or GetConVar("gmfm_render_fullbright"):GetBool(), aspect = aspect }
 	if GetConVar("gmfm_dof"):GetBool() then
 		opts.dof = { aperture = math.Clamp(GetConVar("gmfm_dof_aperture"):GetFloat(), 0.05, 20),
 			samples = math.Clamp(GetConVar("gmfm_dof_samples"):GetInt(), 2, 128), focus = SPeditor.Export.FocusDistance(src) }
@@ -651,7 +657,8 @@ local function shootLook(state, pass)
 		-- refined pass by pass while it rests, as SFM's viewport (b0.2.6): before, the whole
 		-- frame was shot in one game frame and the editor stood still for it
 		if not state.prog or state.prog.at ~= state.changed or state.prog.w ~= pw then
-			state.prog = { key = "look", step = 4, at = state.changed, w = pw }
+			-- (fork) a mean of its own for each viewport: with both looks on the two frames were mixed
+			state.prog = { key = pass == "secondary" and "look2" or "look", step = 4, at = state.changed, w = pw }
 		end
 		opts.progress = state.prog
 	else
@@ -662,11 +669,13 @@ local function shootLook(state, pass)
 	end
 	local prevHide, prevExp = C.hideUI, C.exporting
 	C.hideUI, C.exporting = true, true
+	C.eyePass = eye
 	local ok, rt = pcall(function()
 		local base = R.RenderBase(R.FXSource(src, fx), pw, ph, opts)
 		return R.ApplyFX(base, fx, pw, ph, aspect)
 	end)
 	C.hideUI, C.exporting = prevHide, prevExp
+	C.eyePass = nil
 	if not ok then
 		ErrorNoHalt("[GM:FM] render look: " .. tostring(rt) .. "\n")
 		state.rt = nil
@@ -1176,7 +1185,7 @@ function R.SetEngineMode(on) RunConsoleCommand("gmfm_render_engine", on and "1" 
 -- frame); lens — a pass of the depth of field (R.EngineLens below), kept with the shot frame
 function R.RequestEngineFrame(src, opts)
 	E.want = { src = src, fullbright = opts.fullbright and true or false, aspect = opts.aspect or (ScrW() / ScrH()), owner = opts.owner,
-		lens = opts.lens }
+		lens = opts.lens, eye = opts.eye }
 end
 
 -- The main camera view for the engine frame (for CalcView). In RenderView the field of
@@ -1219,6 +1228,11 @@ function R.BeginEngineFrame()
 		if Sd and Sd.ApplyKeyed and IsValid(c.src.ent) then c.cvBack = Sd.ApplyKeyed(C.GetCameraFX(c.src.ent)) end
 	end
 	C.hideUI, C.vpPass, C.renderViewEnt = true, "export", c.src.ent
+	-- (fork) what is hidden in the render only (the camera of the object list), until the frame is shot
+	if not c.showBack then
+		C.eyePass = c.eye
+		c.showBack = C.HideForPass()
+	end
 	local exposure = R.CameraExposure(c.src.ent)
 	if exposure > 0 then render.ResetToneMappingScale(exposure) end
 	if c.fullbright then
@@ -1247,6 +1261,7 @@ function R.FinishEngineFrame()
 	if not c then return end
 	E.cur = nil
 	endLighting(c)
+	if c.showBack then c.showBack() c.showBack, C.eyePass = nil, nil end
 	if c.prev then C.hideUI, C.vpPass, C.renderViewEnt = c.prev[1], c.prev[2], c.prev[3] end
 	if c.cvBack then
 		SPeditor.Shaders.RestoreKeyed(c.cvBack)
@@ -1272,6 +1287,7 @@ SPeditor.Hook("PostRender", "SPeditor.EngineFrame", function()
 	if not c then return end
 	E.cur = nil
 	endLighting(c)
+	if c.showBack then c.showBack() c.showBack, C.eyePass = nil, nil end
 	if c.prev then C.hideUI, C.vpPass, C.renderViewEnt = c.prev[1], c.prev[2], c.prev[3] end
 	if c.cvBack then
 		SPeditor.Shaders.RestoreKeyed(c.cvBack)

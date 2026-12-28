@@ -598,17 +598,22 @@ function C.SendRename(ent, name, noHist)
 	net.SendToServer()
 end
 
-function C.SendFlags(ent, hidden, locked, noHist)
+-- (fork) hidein: 1 — hidden only in the viewports, 2 — only in the render (C.SetVisible); left
+-- out, it stays as it is
+function C.SendFlags(ent, hidden, locked, noHist, hidein)
 	if not IsValid(ent) then return end
 	hidden, locked = hidden and true or false, locked and true or false
-	local before = { ent:GetNW2Bool("SPeditor_Hidden", false), ent:GetNW2Bool("SPeditor_Locked", false) }
-	if not noHist and (before[1] ~= hidden or before[2] ~= locked) then
-		histEdit("visibility", ent, before, { hidden, locked }, function(e, v) C.SendFlags(e, v[1], v[2], true) end)
+	local before = { ent:GetNW2Bool("SPeditor_Hidden", false), ent:GetNW2Bool("SPeditor_Locked", false), ent:GetNW2Int("SPeditor_HideIn", 0) }
+	if hidein == nil then hidein = hidden == before[1] and before[3] or 0 end
+	if hidden then hidein = 0 end
+	if not noHist and (before[1] ~= hidden or before[2] ~= locked or before[3] ~= hidein) then
+		histEdit("visibility", ent, before, { hidden, locked, hidein }, function(e, v) C.SendFlags(e, v[1], v[2], true, v[3]) end)
 	end
 	net.Start(Net.Flags)
 	net.WriteEntity(ent)
 	net.WriteBool(hidden and true or false)
 	net.WriteBool(locked and true or false)
+	net.WriteUInt(hidein, 2)
 	net.SendToServer()
 end
 
@@ -786,9 +791,11 @@ end
 local pendingKind
 function C.SpawnLightKind(kind)
 	local cam = C.camera
-	pendingKind = { kind = kind, t = RealTime() + 3 }
-	C.SendLightSpawn(kind.ltype or 1, cam.pos + cam.ang:Forward() * 150, cam.ang, Color(kind.r, kind.g, kind.b),
-		kind.radius, kind.brightness, kind.fov)
+	SPeditor.Place.Put({ pos = cam.pos + cam.ang:Forward() * 150, ang = cam.ang, floor = false, fn = function(pos, ang)
+		pendingKind = { kind = kind, t = RealTime() + 3 }
+		C.SendLightSpawn(kind.ltype or 1, pos, ang, Color(kind.r, kind.g, kind.b),
+			kind.radius, kind.brightness, kind.fov)
+	end })
 end
 
 SPeditor.Hook("SPeditor_ObjectSpawned", "SPeditor.LightKind", function(ent)

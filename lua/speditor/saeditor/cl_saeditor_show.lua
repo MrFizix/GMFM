@@ -31,6 +31,9 @@ local cvCamera = CreateClientConVar("gmfm_show_camera", "", true, false, "Camera
 
 SA.show = SA.show or nil      -- { cam = camera entity or nil, t0 = RealTime() of the start }
 
+-- (fork) what is hidden in the render is not in the film either (cl_scene.lua, C.InFilm)
+function C.FilmOn() return SA.show ~= nil end
+
 -- the HUD is turned off for the show (other addons' HUDs too) and back on after it
 -- (C.HideHUD in cl_speditor.lua keeps the player's own value)
 local function hideHud(hide) C.HideHUD("show", hide) end

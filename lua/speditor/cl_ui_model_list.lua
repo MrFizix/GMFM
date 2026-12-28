@@ -373,6 +373,16 @@ function UI.BuildBrowser()
 	status:SetTall(UI.S(16))
 	status:SetTextColor(COL.DIM)
 
+	-- (fork) where a clicked model appears and how it is turned (cl_place.lua)
+	local plc = UI.Button(body, "", "icon16/arrow_in.png", function() SPeditor.Place.OpenWindow() end)
+	plc:Dock(BOTTOM)
+	plc:DockMargin(4, 2, 4, 0)
+	plc:SetTooltip(L("plc_title"))
+	plc.Think = function(s)
+		local t = "  " .. L("plc_menu") .. "  " .. SPeditor.Place.WhereText()
+		if s.SPText ~= t then s.SPText = t s:SetText(t) end
+	end
+
 	-- left: the addon sort / filter row, then the tree
 	local left = vgui.Create("DPanel", body)
 	left:Dock(LEFT)

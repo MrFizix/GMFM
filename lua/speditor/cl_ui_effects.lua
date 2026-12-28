@@ -34,8 +34,11 @@ function UI.SpawnEffect(item)
 	-- material goes on the selected object, a decal is put with clicks (SPeditor.FxKinds)
 	local kind = SPeditor.FxKinds and SPeditor.FxKinds[item.src]
 	if kind and kind.Spawn then return kind.Spawn(item.name, item) end
-	if cvAutoPlay:GetBool() then C.fxAutoPlayUntil = RealTime() + 5 end
-	C.SendEffectSpawn(describe(item))
+	local cam = C.camera
+	SPeditor.Place.Put({ pos = cam.pos + cam.ang:Forward() * 150, ang = Angle(0, cam.ang.y, 0), fn = function(pos, ang)
+		if cvAutoPlay:GetBool() then C.fxAutoPlayUntil = RealTime() + 5 end
+		C.SendEffectSpawn(describe(item), pos, ang)
+	end })
 end
 
 function UI.ReplaceEffect(ent, item)

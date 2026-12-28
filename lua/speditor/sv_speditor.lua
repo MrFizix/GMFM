@@ -1089,7 +1089,14 @@ end)
 ---------------------------------------------------------------------
 -- Models
 ---------------------------------------------------------------------
-function S.SpawnModel(ply, model, pos, ang)
+-- (fork) a character whose physics was switched off: saved, copied and restored as it is (it used to come
+-- back as a ragdoll, and its animation, made of bone offsets, fell apart)
+function S.NoPhysics(ent)
+	return IsValid(ent) and ent:GetClass() == "prop_dynamic" and util.IsValidRagdoll(ent:GetModel() or "") or false
+end
+
+-- still: without physics even when the model has a ragdoll
+function S.SpawnModel(ply, model, pos, ang, still)
 	if S.AtLimit(ply, "prop") then return nil, "#err_limit_prop" end
 
 	model = string.lower(tostring(model or ""))
@@ -1103,7 +1110,7 @@ function S.SpawnModel(ply, model, pos, ang)
 
 	local class = "prop_dynamic"
 	if util.IsValidRagdoll(model) then
-		class = "prop_ragdoll"
+		if not still then class = "prop_ragdoll" end
 	elseif util.IsValidProp(model) then
 		class = "prop_physics"
 	end
@@ -1137,8 +1144,8 @@ end
 -- then the appearance and the local pose, and only then a rigid move of the whole
 -- ragdoll to the needed root transform (otherwise the model's root orientation
 -- is applied twice and the copy ends up rotated).
-function S.SpawnWithState(ply, model, pos, ang, skin, groups, pose, scale, look)
-	local ent, err = S.SpawnModel(ply, model, pos, angle_zero)
+function S.SpawnWithState(ply, model, pos, ang, skin, groups, pose, scale, look, still)
+	local ent, err = S.SpawnModel(ply, model, pos, angle_zero, still)
 	if not ent then return nil, err end
 	if scale then S.SetScale(ent, scale) end
 	if look then S.ApplyLook(ent, look) end
@@ -2044,7 +2051,7 @@ S.Receive("Duplicate", function(ply)
 	else
 		local pos, ang = S.GetTransform(ent)
 		local skin, groups = S.CaptureAppearance(ent)
-		copy, err = S.SpawnWithState(ply, ent:GetModel(), pos + off, ang, skin, groups, S.CapturePose(ent), ent.SPeditor_Scale, S.CaptureLook(ent))
+		copy, err = S.SpawnWithState(ply, ent:GetModel(), pos + off, ang, skin, groups, S.CapturePose(ent), ent.SPeditor_Scale, S.CaptureLook(ent), S.NoPhysics(ent))
 	end
 
 	if not copy then
@@ -2088,7 +2095,7 @@ S.Receive("CurveRealize", function(ply)
 			d.ang = p[2]
 			copy, err = S.SpawnEffect(ply, d)
 		else
-			copy, err = S.SpawnWithState(ply, src:GetModel(), p[1], p[2], skin, groups, pose, src.SPeditor_Scale, look)
+			copy, err = S.SpawnWithState(ply, src:GetModel(), p[1], p[2], skin, groups, pose, src.SPeditor_Scale, look, S.NoPhysics(src))
 		end
 		if not copy then
 			S.Notice(ply, err or "#err_create", 1)
@@ -2294,7 +2301,11 @@ S.Receive("Rename", function(ply)
 	ent:SetNW2String("SPeditor_Name", name)
 end)
 
-function S.SetFlags(ent, hidden, locked)
+-- (fork) hidein: hidden only in the viewports (1) or only in the render (2), as Blender's eye and
+-- camera; hidden in both is the flag "hidden", as before
+function S.SetFlags(ent, hidden, locked, hidein)
+	hidein = math.Clamp(math.floor(SPeditor.Num(hidein, 0)), 0, 2)
+	ent:SetNW2Int("SPeditor_HideIn", hidden and 0 or hidein)
 	ent:SetNW2Bool("SPeditor_Hidden", hidden and true or false)
 	ent:SetNW2Bool("SPeditor_Locked", locked and true or false)
 end
@@ -2302,7 +2313,10 @@ end
 S.Receive("Flags", function(ply)
 	local ent = S.ReadOwned(ply)
 	local hidden, locked = net.ReadBool(), net.ReadBool()
-	if ent then S.SetFlags(ent, hidden, locked) end
+	local hidein = net.ReadUInt(2)
+	if not ent then return end
+	if S.VisChanging then S.VisChanging(ply, ent) end       -- (fork) the timeline's visibility keys
+	S.SetFlags(ent, hidden, locked, hidein)
 end)
 
 -- "Drop to floor": the lowest point of the physics mesh is lowered onto the nearest

@@ -206,7 +206,7 @@ SA.ReceiveParts("Summary", function(t)
 					end
 				end
 			end
-			keys[i] = { f = k[1], e = k[2], pos = Vector(k[3] or 0, k[4] or 0, k[5] or 0), only = only, skip = set(k[7]), pe = pe, el = el }
+			keys[i] = { f = k[1], e = k[2], pos = Vector(k[3] or 0, k[4] or 0, k[5] or 0), only = only, skip = set(k[7]), pe = pe, el = el, vis = tonumber(k[10]) }
 		end
 		tracks[tonumber(uid)] = keys
 	end
@@ -267,6 +267,25 @@ SA.ReceiveParts("Summary", function(t)
 	hook.Run("SAeditor_Changed")
 end)
 
+function SA.VisAtFrame(frame)
+	local solo = false
+	for _, f in pairs(SA.tlFlags) do solo = solo or f.solo end
+	for id, keys in pairs(SA.tracks) do
+		local e = SA.IsVisTrack(id) and SA.EntByUID(SA.TrackBase(id))
+		if IsValid(e) and not SA.TlFlag(SA.TrackBase(id), "mute") and (not solo or SA.TlFlag(SA.TrackBase(id), "solo")) then
+			local v
+			for _, k in ipairs(keys) do
+				if v and k.f > frame then break end
+				v = k.vis
+			end
+			if v then
+				e:SetNW2Bool("SPeditor_Hidden", v == 3)
+				e:SetNW2Int("SPeditor_HideIn", v < 3 and v or 0)
+			end
+		end
+	end
+end
+
 local seekWaiters = {}
 -- A render stopped or timed out never gets its Frame answer; without a timeout the callback
 -- (and its captured job) would stay in this table for the rest of the session.
@@ -283,6 +302,9 @@ COMP:NetReceive("Frame", function()
 	if serial ~= 0 then
 		local w = seekWaiters[serial]
 		seekWaiters[serial] = nil
+		-- (fork) the flags of the visibility keys may come after this answer: a frame of the
+		-- render is shot at once, so they are taken from the keys here
+		SA.VisAtFrame(frame)
 		if w then w.cb(frame) end
 		return
 	end
@@ -637,6 +659,34 @@ function SA.SetFaceKey(ents, frame, quiet, parts)
 	end
 	pushHistory("sa face key", id)
 	if not quiet then SPeditor.Notify("#sa_face_key_set|" .. frame, 3) end
+end
+
+-- (fork) The eye and the camera of the object list on the timeline: a key of them at a frame (the
+-- current one by default), v as in SA.VIS
+function SA.SetVisKey(ent, v, frame)
+	local uid = SA.UID(ent)
+	if uid == 0 then return false end
+	frame = math.max(math.floor((frame or SA.frame) + 0.5), 0)
+	C.FlushQueue()
+	local id = nextOp()
+	sendKey(id, OP.SET, SA.VisTrack(uid), frame, 0, "vis:" .. v)
+	pushHistory("sa visibility key", id)
+	SPeditor.Notify("#sa_vis_key_set|" .. frame, 3)
+	return true
+end
+-- An eye or a camera was clicked (C.SetVisible): with Auto key on, or when the object's visibility is
+-- animated already, it is a key at this frame; else it holds for the whole timeline, as before.
+local hinted = false
+function C.VisKey(ent, view, rend)
+	if SA.rendering or not C.active then return false end
+	if SA.autokey or SA.tracks[SA.VisTrack(SA.UID(ent))] then
+		return SA.SetVisKey(ent, (view and 0 or 1) + (rend and 0 or 2))
+	end
+	if not hinted and SA.frame >= 0.5 and next(SA.tracks) ~= nil then
+		hinted = true
+		SPeditor.Notify("#sa_vis_hint", 0)
+	end
+	return false
 end
 
 function SA.HasFaceTrack(ent)
@@ -1054,7 +1104,7 @@ end
 
 COMP:Hook("SPeditor_HistoryPushed", function(label)
 	if SA.playing or SA.rendering then return end
-	if string.sub(label, 1, 3) == "sa " or label == "spawn" or label == "delete" or label == "merge scene" then return end
+	if string.sub(label, 1, 3) == "sa " or label == "spawn" or label == "delete" or label == "merge scene" or label == "visibility" then return end
 	if CAMERA_EDITS[label] and IsValid(C.lastCameraEdit) then pendingCams[C.lastCameraEdit] = true end
 	-- without Auto key only the cameras that record their own moves are keyed (C.CameraRecords)
 	if not SA.autokey then
@@ -1376,6 +1426,15 @@ local function writeBake(m)
 		net.WriteUInt(sh[1], 16)
 		SPeditor.WriteVecF(sh[2])
 	end
+	net.WriteBool(m.move ~= nil)
+	if m.move then SPeditor.WriteVecF(m.move) end
+	net.WriteUInt(m.center or 0, 2)
+	-- (fork) only some parts of the body: how much of the animation they take here; which — once
+	net.WriteBool(m.weight ~= nil)
+	if m.weight then
+		net.WriteFloat(m.weight)
+		net.WriteString(m.parts or "")
+	end
 	net.SendToServer()
 end
 function SA.QueueBake(m) bakeQ[#bakeQ + 1] = m end
@@ -1388,6 +1447,61 @@ COMP:Hook("Think", function()
 		n = n + 1
 	end
 end, "bake_queue")
+
+-- (fork) The centre of a model without physics follows its skeleton (sv_saeditor.lua, setCenter).
+-- The convar is the choice for a model that is not animated yet; an animated one keeps its own.
+local cvCenter = CreateClientConVar("gmfm_center_follow", "1", true, false, "SAeditor: the centre of a model goes with its skeleton in imported animations", 0, 1)
+function SA.CenterDefault() return cvCenter:GetBool() end
+function SA.CenterOn(ent)
+	if C.IsRagdoll(ent) then return true end
+	return ent:GetNW2Bool("SPeditor_CtrFollow", false)
+end
+function SA.CenterForImport(ent)
+	if SA.CenterOn(ent) or SA.tracks[SA.UID(ent)] then return SA.CenterOn(ent) end
+	return cvCenter:GetBool()
+end
+function SA.SetCenter(ents, on)
+	local list = {}
+	for _, e in ipairs(ents) do
+		if IsValid(e) and not C.IsAux(e) and not C.IsRagdoll(e) and (e:GetBoneCount() or 0) > 1 and SA.UID(e) ~= 0 then list[#list + 1] = e end
+	end
+	if #list == 0 then return false end
+	RunConsoleCommand("gmfm_center_follow", on and "1" or "0")
+	C.FlushQueue()
+	local id = nextOp()
+	for _, e in ipairs(list) do sendKey(id, OP.EXT, SA.UID(e), on and 1 or 0, OP.CENTER) end
+	pushHistory("sa center", id)
+	return true
+end
+
+-- (fork) opts.parts = { [part] = true } (cl_saeditor_motion.lua): the bones that take the animation
+-- (nil — all), and how much of it they take at a frame: it comes in and goes out over a fifth of a
+-- second, so that the parts leave what the character does and come back to it. With the pelvis among
+-- them it does not go out: the character would slide back to where it was.
+local function partial(ent, opts, start, total)
+	local set = opts.parts and SA.BodyPartsOf(ent)
+	if not set then return nil end
+	local bones = {}
+	for b, p in pairs(set) do if opts.parts[p] then bones[b] = true end end
+	local ramp = math.min(math.floor(SA.fps * 0.2 + 0.5), math.floor(total / 3))
+	local out = not opts.parts.pelvis and start + total < SA.frames
+	local function weight(f)
+		if ramp < 1 then return 1 end
+		local w = math.min(f / ramp, 1)
+		if out then w = math.min(w, (total - f) / ramp) end
+		return w * w * (3 - 2 * w)
+	end
+	return bones, weight
+end
+-- what the first message says: "first|last|p3,b17"
+local function partList(ent, bones, start, total)
+	local t = {}
+	for b in pairs(bones) do
+		local pi = C.IsRagdoll(ent) and C.PhysIndexOfBone(ent, b)
+		t[#t + 1] = pi and ("p" .. pi) or ("b" .. b)
+	end
+	return start .. "|" .. math.min(start + total, SA.MAX_FRAMES) .. "|" .. table.concat(t, ",")
+end
 
 local function importOnProp(ent, seq, opts)
 	opts = opts or {}
@@ -1446,16 +1560,17 @@ local function importOnProp(ent, seq, opts)
 		return WorldToLocal(mb:GetTranslation(), mb:GetAngles(), epos, eang)
 	end
 	local bones = {}
+	local only, weight = partial(ent, opts, start, total)
 	for b = 0, math.min(ent:GetBoneCount(), 255) - 1 do
 		local par = ent:GetBoneParent(b)
-		local cb = copyBone(b)
+		local cb = (not only or only[b]) and copyBone(b)
 		local cp = par and par >= 0 and copyBone(par) or nil
 		if cb and (par < 0 or cp) then
 			local rp, ra = localOf(rest, b, par >= 0 and par or nil)
 			if rp then bones[#bones + 1] = { bone = b, cb = cb, cp = cp, root = par < 0, rp = rp, ra = ra } end
 		end
 	end
-	if #bones < 2 then
+	if #bones < (only and 1 or 2) then
 		csm:Remove() rest:Remove()
 		SPeditor.Notify("#sa_imp_skeleton", 1)
 		return false
@@ -1463,18 +1578,39 @@ local function importOnProp(ent, seq, opts)
 
 	local id = nextOp()
 	local count = 0
+	-- (fork) the animation's own way over one cycle, as for a ragdoll
+	local center = opts.center
+	if center == nil then center = SA.CenterForImport(ent) end
+	local cycleMove, move = Vector(0, 0, 0), Vector(0, 0, 0)
+	if opts.root then
+		local ok, delta = csm:GetSequenceMovement(seq, c0, c1)
+		if ok and delta then cycleMove = delta end
+	end
 	local frames = {}
 	for f = 0, total, stepN do frames[#frames + 1] = f end
 	if frames[#frames] ~= total then frames[#frames + 1] = total end
 	for i, f in ipairs(frames) do
 		local t = (f / total) * loops
-		local part = t % 1
-		if i == #frames and part == 0 then part = 0.9999 end
+		local whole, part = math.floor(t), t % 1
+		if i == #frames and part == 0 then whole, part = loops - 1, 0.9999 end
+		move = cycleMove * whole
+		if opts.root and part > 0 then
+			local ok, delta = csm:GetSequenceMovement(seq, c0, c0 + part * (c1 - c0))
+			if ok and delta then move = move + delta end
+		end
+		if (opts.forward or 0) > 0 then move = move + Vector(opts.forward * f / SA.fps, 0, 0) end
+		move:Rotate(eang)
 		csm:SetCycle(math.min(c0 + part * (c1 - c0), 0.9999))
 		csm:InvalidateBoneCache()
 		csm:SetupBones()
 		-- no physical bones: the bones turn, the root bone also moves (nothing else carries it)
-		local m = { id = id, ent = ent, f = math.min(start + f, SA.MAX_FRAMES), phys = {}, soft = {}, shifts = {}, last = i == #frames }
+		local m = { id = id, ent = ent, f = math.min(start + f, SA.MAX_FRAMES), phys = {}, soft = {}, shifts = {}, last = i == #frames,
+			move = Vector(move), center = center and 2 or 1 }
+		if only then
+			m.weight = weight(f)
+			if i == 1 then m.parts = partList(ent, only, start, total) end
+			if not opts.parts.pelvis then m.move, m.center = nil, 0 end
+		end
 		for _, bd in ipairs(bones) do
 			local ap, aa = localOf(csm, bd.cb, bd.cp)
 			local d = angle_zero
@@ -1491,7 +1627,44 @@ local function importOnProp(ent, seq, opts)
 	csm:Remove()
 	rest:Remove()
 	pushHistory("sa import", id)
-	return count, start + total, ent:GetPos(), ent:GetAngles().y
+	return count, start + total, epos + move, eang.y
+end
+
+-- (fork, out of ImportSequence) where the copy playing the animation stands for a ragdoll: on the floor
+-- under the character, turned the way the character stands. pose() puts the copy in its first pose.
+-- Returns the place and the yaw.
+function SA.PlaceCopy(ent, csm, rootBone, pose, opts)
+	local rp, ra = C.GetEntityTransform(ent)
+	if opts.pos then rp = opts.pos + Vector(0, 0, 48) end
+	local tr = util.TraceLine({ start = rp, endpos = rp - Vector(0, 0, 4096), mask = MASK_SOLID_BRUSHONLY })
+	local ground = tr.Hit and tr.HitPos or (rp - Vector(0, 0, 36))
+	csm:SetPos(vector_origin)
+	csm:SetAngles(angle_zero)
+	pose()
+	local yaw = 0
+	local m0 = csm:GetBoneMatrix(rootBone)
+	if opts.yaw then
+		yaw = opts.yaw
+	elseif m0 then
+		local a0 = m0:GetAngles()
+		-- the pelvis bone axis that lies closest to horizontal is compared between the copy and the character
+		local best, bestLen
+		for _, axis in ipairs({ "Forward", "Right", "Up" }) do
+			local v = a0[axis](a0)
+			local len = Vector(v.x, v.y, 0):Length()
+			if not best or len > bestLen then best, bestLen = axis, len end
+		end
+		local v0, v1 = a0[best](a0), ra[best](ra)
+		if Vector(v1.x, v1.y, 0):Length() > 0.3 then
+			yaw = math.deg(math.atan2(v1.y, v1.x) - math.atan2(v0.y, v0.x))
+		end
+	end
+	csm:SetAngles(Angle(0, yaw, 0))
+	pose()
+	m0 = csm:GetBoneMatrix(rootBone)
+	local off = m0 and m0:GetTranslation() or vector_origin
+	if opts.pos then off = vector_origin end        -- an explicit place is where the feet stand
+	return Vector(rp.x - off.x, rp.y - off.y, ground.z), yaw
 end
 
 function SA.ImportSequence(ent, seq, opts)
@@ -1546,6 +1719,7 @@ function SA.ImportSequence(ent, seq, opts)
 		if cb then phys[#phys + 1] = { pi = pi, bone = cb } end
 	end
 	local rootBone = copyBone(ent:TranslatePhysBoneToBone(0))
+	local only, weight = partial(ent, opts, start, total)
 	-- another skeleton: nothing to move the character with
 	if not rootBone or #phys < 3 then
 		csm:Remove()
@@ -1584,7 +1758,7 @@ function SA.ImportSequence(ent, seq, opts)
 		for b = 0, math.min(ent:GetBoneCount(), 65535) - 1 do
 			local par = ent:GetBoneParent(b)
 			local cb, cp = copyBone(b), par and par >= 0 and copyBone(par)
-			if not C.PhysIndexOfBone(ent, b) and not physBelow[b] and cb and cp then
+			if not C.PhysIndexOfBone(ent, b) and not physBelow[b] and cb and cp and (not only or only[b]) then
 				local mb, mp = rest:GetBoneMatrix(b), rest:GetBoneMatrix(par)
 				if mb and mp then
 					local _, restLocal = WorldToLocal(vector_origin, mb:GetAngles(), vector_origin, mp:GetAngles())
@@ -1610,39 +1784,8 @@ function SA.ImportSequence(ent, seq, opts)
 		csm:SetupBones()
 	end
 
-	-- the copy is put on the floor under the character and turned the way the character stands
-	local rp, ra = C.GetEntityTransform(ent)
-	if opts.pos then rp = opts.pos + Vector(0, 0, 48) end
-	local tr = util.TraceLine({ start = rp, endpos = rp - Vector(0, 0, 4096), mask = MASK_SOLID_BRUSHONLY })
-	local ground = tr.Hit and tr.HitPos or (rp - Vector(0, 0, 36))
-	csm:SetPos(vector_origin)
-	csm:SetAngles(angle_zero)
-	pose(0)
-	local yaw = 0
-	local m0 = csm:GetBoneMatrix(rootBone)
-	if opts.yaw then
-		yaw = opts.yaw
-	elseif m0 then
-		local a0 = m0:GetAngles()
-		-- the pelvis bone axis that lies closest to horizontal is compared between the copy and the character
-		local best, bestLen
-		for _, axis in ipairs({ "Forward", "Right", "Up" }) do
-			local v = a0[axis](a0)
-			local len = Vector(v.x, v.y, 0):Length()
-			if not best or len > bestLen then best, bestLen = axis, len end
-		end
-		local v0, v1 = a0[best](a0), ra[best](ra)
-		if Vector(v1.x, v1.y, 0):Length() > 0.3 then
-			yaw = math.deg(math.atan2(v1.y, v1.x) - math.atan2(v0.y, v0.x))
-		end
-	end
+	local basePos, yaw = SA.PlaceCopy(ent, csm, rootBone, function() pose(0) end, opts)
 	local baseAng = Angle(0, yaw, 0)
-	csm:SetAngles(baseAng)
-	pose(0)
-	m0 = csm:GetBoneMatrix(rootBone)
-	local off = m0 and m0:GetTranslation() or vector_origin
-	if opts.pos then off = vector_origin end        -- an explicit place is where the feet stand
-	local basePos = Vector(rp.x - off.x, rp.y - off.y, ground.z)
 
 	-- offset of the character over one full animation cycle (none if it "walks in place")
 	local cycleMove = vector_origin
@@ -1676,6 +1819,10 @@ function SA.ImportSequence(ent, seq, opts)
 
 		-- no bone shifts (the bodies carry the bones)
 		local msg = { id = id, ent = ent, f = math.min(start + f, SA.MAX_FRAMES), phys = {}, soft = {}, shifts = {}, last = i == #frames }
+		if only then
+			msg.weight = weight(f)
+			if i == 1 then msg.parts = partList(ent, only, start, total) end
+		end
 		for _, p in ipairs(phys) do
 			local m = csm:GetBoneMatrix(p.bone)
 			msg.phys[#msg.phys + 1] = { p.pi, m and m:GetTranslation() or Vector(basePos), m and m:GetAngles() or Angle(0, 0, 0) }

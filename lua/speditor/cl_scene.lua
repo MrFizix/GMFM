@@ -103,6 +103,7 @@ function C.BuildEntityList()
 			ltype = C.IsLight(e) and e:GetLightType() or nil,
 			parent = e:GetNW2Entity("SPeditor_Parent"),
 			hidden = e:GetNW2Bool("SPeditor_Hidden", false),
+			hidein = e:GetNW2Int("SPeditor_HideIn", 0),
 			locked = e:GetNW2Bool("SPeditor_Locked", false),
 		}
 	end
@@ -113,20 +114,166 @@ end
 function C.IsHidden(e) return IsValid(e) and e:GetNW2Bool("SPeditor_Hidden", false) end
 function C.IsLocked(e) return IsValid(e) and e:GetNW2Bool("SPeditor_Locked", false) end
 
+-- (fork) Hidden apart in the viewports and in the render (Blender's eye and camera, the buttons of
+-- the object list). SPeditor_Hidden — in both, as before; SPeditor_HideIn 1 — only in the
+-- viewports, 2 — only in the render. The object is taken out of the pass being drawn and put back
+-- after it (C.HideForPass, called around every view), so one frame can show it and the next not.
+-- C.SeenIn(e): seen in the viewports, seen in the render.
+function C.SeenIn(e)
+	if C.IsHidden(e) then return false, false end
+	local h = IsValid(e) and e:GetNW2Int("SPeditor_HideIn", 0) or 0
+	return h ~= 1, h ~= 2
+end
+
+function C.SetVisible(e, view, rend)
+	if C.VisKey and C.VisKey(e, view, rend) then return end       -- a key of the timeline (cl_saeditor.lua)
+	C.SendFlags(e, not view and not rend, C.IsLocked(e), false, (view == rend) and 0 or (view and 2 or 1))
+end
+
+-- the same for an object and all that is worn on it, to any depth (Shift + click on its icon)
+function C.SetVisibleAll(e, view, rend)
+	local seen = {}
+	local function go(o)
+		if seen[o] then return end
+		seen[o] = true
+		local v, r = view, rend
+		if v == nil then v = C.SeenIn(o) end
+		if r == nil then r = select(2, C.SeenIn(o)) end
+		C.SetVisible(o, v, r)
+		for _, w in ipairs(C.Objects()) do if IsValid(w) and C.IsWorn(w) and C.AttachParent(w) == o then go(w) end end
+	end
+	go(e)
+end
+
+-- hidden in what is drawn now: the render while one is being shot, else the viewports. A scene camera
+-- in the Secondary Viewport is the frame that will be rendered: it shows what the render does.
+function C.InFilm() return not C.active and C.FilmOn ~= nil and C.FilmOn() end
+function C.HiddenNow(e)
+	if not IsValid(e) then return false end
+	if C.IsEffect(e) and e:GetFxSource() == "curvept" then
+		-- the points of a curve go with it
+		local curve = e:GetNW2Entity("SPeditor_Parent")
+		if IsValid(curve) and curve ~= e then return C.HiddenNow(curve) end
+	end
+	if C.IsHidden(e) then return true end
+	local h = e:GetNW2Int("SPeditor_HideIn", 0)
+	-- C.eyePass: the Primary Viewport shown as the render makes it ("Render look") keeps to the eye
+	-- C.InFilm: the animation played outside the editor, the film as it will be rendered
+	local rend = (C.exporting or C.InFilm() or C.vpPass == "export" or (C.vpPass == "secondary" and IsValid(C.renderViewEnt))) and not C.eyePass
+	return h ~= 0 and h == (rend and 2 or 1)
+end
+
+-- changes whenever an eye or a camera is switched: the viewports that wait for a change look at it
+function C.VisSig()
+	local s = 0
+	for _, e in ipairs(C.Objects()) do
+		if IsValid(e) then
+			s = s + ((C.IsHidden(e) and 3 or 0) + e:GetNW2Int("SPeditor_HideIn", 0)) * (e:EntIndex() * 7 + 1)
+		end
+	end
+	return s
+end
+
+-- the drawn models of a list that are seen in this pass (a worn copy: as its object)
+function C.SeenNow(list)
+	local out = {}
+	for _, d in ipairs(list) do
+		if IsValid(d) then
+			local o = IsValid(d.SPWornOf) and d.SPWornOf or d
+			if not C.HiddenNow(o) then out[#out + 1] = d end
+		end
+	end
+	return out
+end
+
+-- Take what is hidden in this pass out of it. Returns the function that puts it back.
+function C.HideForPass()
+	local back, lights, parts = {}, {}, {}
+	if not C.active and not C.InFilm() then return function() end end
+	C.ApplyVisibility()
+	local function noDraw(e, v)
+		if IsValid(e) and e:GetNoDraw() ~= v then
+			back[#back + 1] = { e, not v }
+			e:SetNoDraw(v)
+		end
+	end
+	local function hide(e)
+		noDraw(e, true)
+		if C.IsLight(e) then
+			-- the light itself: its projected textures and the engine's dynamic light
+			lights[#lights + 1] = e
+			if IsValid(e.PT) then e.PT:SetBrightness(0) e.PT:Update() end
+			for _, pt in ipairs(e.PTCube or {}) do if IsValid(pt) then pt:SetBrightness(0) pt:Update() end end
+			if e.SPDynLight then
+				local d = DynamicLight(e:EntIndex())
+				if d then d.brightness, d.size, d.dietime = 0, 0, CurTime() end
+			end
+		elseif C.IsEffect(e) then
+			local st = e.SPFx
+			if st and st.ps and st.ps:IsValid() and st.shown then
+				st.ps:SetShouldDraw(false)
+				parts[#parts + 1] = st
+			end
+			local CV = SPeditor.Curves
+			if CV and CV.IsCurve(e) and CV.PassParts then for _, o in ipairs(CV.PassParts(e)) do hide(o) end end
+		else
+			noDraw(e.SPWorn, true)
+		end
+	end
+	local objs = C.Objects()
+	local gone
+	for _, e in ipairs(objs) do
+		if IsValid(e) and C.HiddenNow(e) then
+			gone = gone or {}
+			gone[e] = true
+			-- an invisibility or a change of material switched off in this pass: its object as it is
+			local kind = C.IsEffect(e) and SPeditor.FxKinds and SPeditor.FxKinds[e:GetFxSource()]
+			if kind and kind.PassObjects then
+				for _, o in ipairs(kind.PassObjects(e)) do
+					if IsValid(o) and not C.HiddenNow(o) then noDraw(o, false) noDraw(o.SPWorn, false) end
+				end
+			end
+		end
+	end
+	if gone then
+		-- (what is worn on a hidden one has an eye and a camera of its own and stays)
+		for e in pairs(gone) do hide(e) end
+	end
+	return function()
+		for i = #back, 1, -1 do
+			local b = back[i]
+			if IsValid(b[1]) then b[1]:SetNoDraw(b[2]) end
+		end
+		for _, st in ipairs(parts) do if st.ps and st.ps:IsValid() then st.ps:SetShouldDraw(true) end end
+		for _, e in ipairs(lights) do if IsValid(e) then e:UpdateLight(0, 0) end end
+	end
+end
+
 -- Hidden models are not drawn (NoDraw on the client); everything comes back when the editor is left.
-local nextVis = 0
-SPeditor.Hook("Think", "SPeditor.ApplyVisibility", function()
-	if RealTime() < nextVis then return end
-	nextVis = RealTime() + 0.3
+-- (fork) at once, and before every view: a visibility key switches it at its very frame
+function C.ApplyVisibility()
 	for _, e in ipairs(C.Objects()) do
 		if IsValid(e) and not C.IsAux(e) then
 			local hide = C.active and C.IsHidden(e) or false
 			if e.SPHidden ~= hide then
 				e.SPHidden = hide
 				e:SetNoDraw(hide)
+				if IsValid(e.SPWorn) then e.SPWorn:SetNoDraw(hide) end
 			end
 		end
 	end
+end
+SPeditor.Hook("Think", "SPeditor.ApplyVisibility", function() C.ApplyVisibility() end)
+
+-- the film outside the editor is the game's own view: what is hidden in the render leaves it for
+-- the time it is drawn
+local filmBack
+SPeditor.Hook("PreRender", "SPeditor.FilmVisibility", function()
+	if filmBack then filmBack() filmBack = nil end
+	if C.InFilm() then filmBack = C.HideForPass() end
+end)
+SPeditor.Hook("PostRender", "SPeditor.FilmVisibility", function()
+	if filmBack then filmBack() filmBack = nil end
 end)
 
 -- Stretching along axes and a disabled shadow (extended properties, see S.ApplyLook).
@@ -456,7 +603,8 @@ local function applyWorn(e)
 		local m = e:GetSubMaterial(i) or ""
 		if (csm:GetSubMaterial(i) or "") ~= m then csm:SetSubMaterial(i, m ~= "" and m or nil) end
 	end
-	csm:SetNoDraw(e:GetNoDraw() or parent:GetNoDraw())
+	-- (fork) hidden by its own eye and camera only: a body merged into a hidden one is still seen
+	csm:SetNoDraw(e:GetNoDraw())
 	csm:DrawShadow(e.SPBlob ~= false)
 	csm.SPNoShadow, csm.SPTintMats = e.SPNoShadow, e.SPTintMats
 	csm.RenderOverride = e.SPOwnDraw and noShadowDraw or nil
@@ -746,7 +894,7 @@ function C.SelectAll()
 	local list = {}
 	for _, obj in ipairs(C.BuildEntityList()) do
 		local e = obj.ent
-		if IsValid(e) and not C.IsLocked(e) and not C.IsHidden(e) then list[#list + 1] = e end
+		if IsValid(e) and not C.IsLocked(e) and not C.HiddenNow(e) then list[#list + 1] = e end
 	end
 	if #list == 0 then return end
 	C.Select(list[1], -1)
@@ -791,7 +939,7 @@ function C.SelectOutsideCameras()
 	local list = {}
 	for _, obj in ipairs(C.BuildEntityList()) do
 		local e = obj.ent
-		if IsValid(e) and not C.IsCamera(e) and not C.IsLight(e) and not C.IsLocked(e) and not C.IsHidden(e) and not seen(e) then
+		if IsValid(e) and not C.IsCamera(e) and not C.IsLight(e) and not C.IsLocked(e) and not C.HiddenNow(e) and not seen(e) then
 			list[#list + 1] = e
 		end
 	end
@@ -898,7 +1046,14 @@ end)
 function C.SpawnModel(model)
 	local pos, ang = C.GetView()
 	local spawnPos = pos + ang:Forward() * SPeditor.Config.SpawnDistance
-	C.SendSpawn(model, spawnPos, Angle(0, ang.y + 180, 0))
+	-- (fork) the place and the turn the user has chosen for new objects (cl_place.lua); a skin picked in
+	-- the browser waits for the click
+	local skin = C.spawnSkin
+	SPeditor.Place.Put({ model = model, skin = skin and skin.model == string.lower(model) and skin.skin or nil,
+		pos = spawnPos, ang = Angle(0, ang.y + 180, 0), fn = function(p, a)
+			if skin then C.spawnSkin = { model = skin.model, skin = skin.skin, untilT = RealTime() + 5 } end
+			C.SendSpawn(model, p, a)
+		end })
 end
 
 local function setup(ent)
@@ -1159,11 +1314,11 @@ function C.PickEntity()
 	local worldDist = tr.HitWorld and origin:Distance(tr.HitPos) or math.huge
 	local best, bestDist
 	if IsValid(tr.Entity) and C.IsMine(tr.Entity) and not C.IsLight(tr.Entity) and not C.IsEffect(tr.Entity)
-		and not C.IsLocked(tr.Entity) and not C.IsHidden(tr.Entity) then
+		and not C.IsLocked(tr.Entity) and not C.HiddenNow(tr.Entity) then
 		best, bestDist = tr.Entity, origin:Distance(tr.HitPos)
 	end
 	for _, e in ipairs(C.Objects()) do
-		if IsValid(e) and e ~= C.camera.viewEnt and not C.IsLocked(e) and not C.IsHidden(e) then
+		if IsValid(e) and e ~= C.camera.viewEnt and not C.IsLocked(e) and not C.HiddenNow(e) then
 			-- lights of other addons taken from the map may have no size of their own: picked as a point too
 			local foreignPoint = C.IsForeign and C.IsForeign(e) and e:BoundingRadius() < 12
 			if C.IsLight(e) or C.IsEffect(e) or foreignPoint then

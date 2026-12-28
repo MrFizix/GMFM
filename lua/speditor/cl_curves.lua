@@ -385,13 +385,15 @@ end
 
 function CV.Create(style)
 	if not SPeditor.CurveStyles[style] then style = "circle" end
-	local center, ang = placeNew()
+	local pos0, ang0 = placeNew()
 	local closed, list = shape(style)
-	local known = {}
-	for _, e in ipairs(SPeditor.Effects.All()) do if CV.IsCurve(e) then known[e] = true end end
-	pending = { style = style, center = center, ang = ang, list = list, known = known, untilT = RealTime() + 10 }
-	local s = { closed = closed, count = 0, align = true, mode = "s", thick = 0, col = Color(255, 255, 255) }
-	C.SendEffectSpawn({ src = "curve", name = style, file = fileOf(s), time = 0, scale = 1, length = 0 }, center, ang)
+	SPeditor.Place.Put({ pos = pos0, ang = ang0, fn = function(center, ang)
+		local known = {}
+		for _, e in ipairs(SPeditor.Effects.All()) do if CV.IsCurve(e) then known[e] = true end end
+		pending = { style = style, center = center, ang = ang, list = list, known = known, untilT = RealTime() + 10 }
+		local s = { closed = closed, count = 0, align = true, mode = "s", thick = 0, col = Color(255, 255, 255) }
+		C.SendEffectSpawn({ src = "curve", name = style, file = fileOf(s), time = 0, scale = 1, length = 0 }, center, ang)
+	end })
 end
 
 SPeditor.Hook("Think", "GMFM.CurveCreate", function()
@@ -616,7 +618,7 @@ SPeditor.Hook("Think", "GMFM.CurveArray", function()
 				for _, e in ipairs(CV.RealCopies(curve)) do C.SendDelete(e, true) end
 			end
 			local want = s.mode == "s" and s.count > 0 and IsValid(src) and not aux
-				and not curve:GetNW2Bool("SPeditor_Hidden", false) and not src:GetNW2Bool("SPeditor_Hidden", false)
+				and not curve:GetNW2Bool("SPeditor_Hidden", false)      -- (a hidden object still has its copies)
 			if not want then
 				if pool then freePool(pool) end
 			else
@@ -688,6 +690,14 @@ local function realCopies(curve)
 	return out
 end
 CV.RealCopies = realCopies
+
+-- what goes with a curve hidden in one view: the copies it draws, and its copies of a light
+function CV.PassParts(curve)
+	local out = {}
+	for _, e in ipairs(pools[curve] and pools[curve].ents or {}) do out[#out + 1] = e end
+	if CV.Settings(curve).mode == "s" then for _, e in ipairs(realCopies(curve)) do out[#out + 1] = e end end
+	return out
+end
 
 local function sendRealize(curve, src, places)
 	net.Start(SPeditor.Net.CurveRealize)
@@ -817,7 +827,7 @@ SPeditor.Hook("PostDrawOpaqueRenderables", "GMFM.CurveLine", function(depth, sky
 	local Rn = SPeditor.Render
 	if Rn and Rn.DepthPassActive and Rn.DepthPassActive() then return end
 	for _, curve in ipairs(SPeditor.Effects.All()) do
-		if CV.IsCurve(curve) and not curve:GetNW2Bool("SPeditor_Hidden", false) then
+		if CV.IsCurve(curve) and not C.HiddenNow(curve) then
 			local s = CV.Settings(curve)
 			if s.thick > 0 then
 				local path = CV.Path(curve)
@@ -838,7 +848,7 @@ SPeditor.Hook("PostDrawTranslucentRenderables", "GMFM.CurveEditor", function(dep
 	local restore = Rn and Rn.HelperLighting and Rn.HelperLighting() or function() end
 	local sel = selectedCurve()
 	for _, curve in ipairs(SPeditor.Effects.All()) do
-		if CV.IsCurve(curve) and not curve:GetNW2Bool("SPeditor_Hidden", false) then
+		if CV.IsCurve(curve) and not C.HiddenNow(curve) then
 			local path = CV.Path(curve)
 			local col = curve == sel and COL_SEL or COL_LINE
 			for i = 2, #path.pts do render.DrawLine(path.pts[i - 1], path.pts[i], col, curve ~= sel) end

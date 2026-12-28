@@ -164,8 +164,16 @@ function SA.BounceFrame(p, frames)
 	return p
 end
 
-function SA.IsFaceTrack(id) return id >= SA.FACE end
+-- (fork) Visibility keys: the eye and the camera of the object list (hidden in the viewports, in the
+-- render) switch at them. A track of their own, id = UID + SA.VIS, so a key of them leaves the pose
+-- alone. Key state: vis = 0 seen, 1 hidden in the viewports, 2 hidden in the render, 3 in both.
+SA.VIS = 2 ^ 31
+function SA.IsFaceTrack(id) return id >= SA.FACE and id < SA.VIS end
 function SA.FaceTrack(uid) return uid + SA.FACE end
+function SA.IsVisTrack(id) return id >= SA.VIS end
+function SA.VisTrack(uid) return uid + SA.VIS end
+-- the object's UID of any of its tracks
+function SA.TrackBase(id) return id >= SA.VIS and id - SA.VIS or (id >= SA.FACE and id - SA.FACE or id) end
 
 -- (b0.2.6-misc.1) The attributes of a camera, light or effect key that can have keys of their own, as
 -- the bones of a model do: part "a<i>" is field i + 1 of its kind's list (the field of the key's
@@ -314,13 +322,45 @@ function SA.MouthMap(ent)
 	return open and map or nil
 end
 
+-- (fork) The keys of the lip sync are keys of the mouth alone on the face track (the parts of
+-- SA.MouthMap), so that they have a row of their own on the timeline and the expressions stay on
+-- the Face row. SA.LipParts(ent) -> { list = "f3,f7,…", set = { f3 = true }, first = "f3" } or nil.
+-- A key of the lip sync gives its first part a motion of its own (key.pe): that is how one laid on
+-- a whole face key is told from it.
+local lipParts = {}
+function SA.LipParts(ent)
+	if not IsValid(ent) then return nil end
+	local id = (ent:GetModel() or "") .. "|" .. (ent:GetFlexNum() or 0)
+	local c = lipParts[id]
+	if c ~= nil then return c or nil end
+	local map = SA.MouthMap(ent)
+	c = false
+	if map then
+		local ids, set = {}, {}
+		for fl in pairs(map) do ids[#ids + 1] = fl end
+		table.sort(ids)
+		for i, fl in ipairs(ids) do ids[i] = "f" .. fl set["f" .. fl] = true end
+		if #ids > 0 then c = { list = table.concat(ids, ","), set = set, first = ids[1] } end
+	end
+	lipParts[id] = c
+	return c or nil
+end
+-- is it a key of the lip sync: only — the parts it holds (nil — a whole key), skip, pe
+function SA.IsLipKey(lp, only, skip, pe)
+	if only then
+		for part in pairs(lp.set) do if not only[part] then return false end end
+		return true
+	end
+	return pe ~= nil and pe[lp.first] ~= nil and not (skip and skip[lp.first])
+end
+
 -- actions of the Key message
 -- SHIFT (a0.6): several keys of one track at once — str = "f1,f2,…", arg = by how many frames,
 -- frame = 1 to copy them; they all move together, so a key never lands on one still to move
 -- MOTION (a0.7, the Motion Editor): the edit of the object at frame goes over a time selection,
 -- str = "a0,a1,b0,b1,shape" (full between a1 and b1… see SA.TimeSelWeight)
 SA.OP = { EXT = 0, SET = 1, DELETE = 2, MOVE = 3, EASE = 4, CLEAR = 5, CLEAR_ALL = 6, COPY = 7, SHIFT = 8, MOTION = 9, TIME = 10, SPEED = 11, PRESET = 12, BAKE = 13, TWEEN = 14, TWEEN_FACE = 15,
-	REDUNDANT = 16, RESAMPLE = 17, MASK = 18 }
+	REDUNDANT = 16, RESAMPLE = 17, MASK = 18, CENTER = 19 }
 -- the Motion Editor's procedural presets (b0.2, after SFM): they change the keys inside the time selection
 SA.PRESETS = { "smooth", "sharp", "jitter", "hold", "default", "zero", "half", "one", "in", "out", "ramp",
 	"spline", "drop", "release", "round", "steady", "stagger", "paste", "playhead" }
@@ -645,8 +685,26 @@ COMP:Lang("en", {
 	sa_lip_failed = "The sound could not be read", sa_lip_silent = "The sound is silent: nothing to say",
 	sa_lip_listening = "Listening to the sound (%d s)…",
 	sa_lip_phonemes = "Lip sync: by the phonemes written in the file", sa_lip_loudness = "Lip sync: by loudness (the file has no phonemes)",
-	sa_lip_done = "Lip sync: %s mouth keys on the face track",
-	hist_sa_lipsync = "Lip sync",
+	sa_lip_done = "Lip sync: %s mouth keys on their own row",
+	hist_sa_lipsync = "Lip sync", hist_sa_lipsync_clear = "remove lip sync",
+	sa_pv_hint = "Hold the cursor on an animation to see it", sa_pv_tip = "Drag to turn the model",
+	sa_bp_title = "Parts of the body", sa_bp_all = "Whole body", sa_bp_upper = "Upper half", sa_bp_arms = "Both arms", sa_bp_lower = "Lower half", sa_bp_n = "%d of %d",
+	sa_bp_head = "Head and neck", sa_bp_torso = "Torso", sa_bp_armL = "Left arm", sa_bp_armR = "Right arm", sa_bp_pelvis = "Pelvis and the way",
+	sa_bp_legL = "Left leg", sa_bp_legR = "Right leg",
+	sa_bp_tip = "Only these parts take the animation, the rest of the body goes on with what it does: the character walks and waves",
+	sa_bp_none = "This model has no arms and legs to choose from",
+	sa_ctr = "The model's centre follows the skeleton",
+	sa_ctr_tip = "On: when the animation carries the skeleton away, the centre of the model (its gizmo, the path line, what is attached to it) goes along. Off: the centre stays where the model was put. The picture is the same either way.",
+	sa_ctr_rag = "A character with physics always has its centre at the pelvis",
+	sa_ctr_on = "The centre follows the skeleton: %s keys changed", sa_ctr_off = "The centre stays in place: %s keys changed",
+	sa_ctr_attached = "This object is led by another one: detach it first",
+	hist_sa_center = "centre of the model",
+	sa_vis_row = "Visibility", sa_vis_key_set = "Visibility key at frame %s", sa_vis_clear = "Remove the visibility keys",
+	sa_vis_menu = "Visibility key here", sa_vis_0 = "Seen everywhere", sa_vis_1 = "Hidden in the viewport, seen in the render",
+	sa_vis_2 = "Seen in the viewport, hidden in the render", sa_vis_3 = "Hidden everywhere",
+	sa_vis_hint = "Switched for the whole timeline. To switch it from this frame on, press K now or turn Auto key on",
+	sa_lip_row = "Lip sync", sa_lip_clear = "Remove the lip sync of this character",
+	sa_lip_key_here = "Mouth key here", sa_lip_clear_none = "This character has no lip sync",
 	-- a0.6: ready motions and camera moves
 	sa_easy = "Ready motion: for a character — walks, waves, dances…; for a camera — dolly, orbit, pan…",
 	sa_easy_need = "Select a character or a camera first",
@@ -1020,8 +1078,26 @@ COMP:Lang("ru", {
 	sa_lip_failed = "Звук не удалось прочитать", sa_lip_silent = "В звуке тишина: говорить нечего",
 	sa_lip_listening = "Слушаю звук (%d с)…",
 	sa_lip_phonemes = "Липсинк: по фонемам, записанным в файле", sa_lip_loudness = "Липсинк: по громкости (в файле нет фонем)",
-	sa_lip_done = "Липсинк: %s ключей рта на дорожке лица",
-	hist_sa_lipsync = "Липсинк",
+	sa_lip_done = "Липсинк: %s ключей рта на своей дорожке",
+	hist_sa_lipsync = "Липсинк", hist_sa_lipsync_clear = "удаление липсинка",
+	sa_pv_hint = "Наведите курсор на анимацию, чтобы увидеть её", sa_pv_tip = "Тяните мышью, чтобы повернуть модель",
+	sa_bp_title = "Части тела", sa_bp_all = "Всё тело", sa_bp_upper = "Верхняя половина", sa_bp_arms = "Обе руки", sa_bp_lower = "Нижняя половина", sa_bp_n = "%d из %d",
+	sa_bp_head = "Голова и шея", sa_bp_torso = "Туловище", sa_bp_armL = "Левая рука", sa_bp_armR = "Правая рука", sa_bp_pelvis = "Таз и перемещение",
+	sa_bp_legL = "Левая нога", sa_bp_legR = "Правая нога",
+	sa_bp_tip = "Анимацию получат только эти части, остальное тело продолжит своё движение: персонаж идёт и машет рукой",
+	sa_bp_none = "У этой модели нет рук и ног, выбирать не из чего",
+	sa_ctr = "Центр модели следует за скелетом",
+	sa_ctr_tip = "Включено: когда анимация уводит скелет в сторону, центр модели (гизмо, линия пути, всё присоединённое) идёт вместе с ним. Выключено: центр стоит там, куда поставили модель. Картинка в обоих случаях одинаковая.",
+	sa_ctr_rag = "У персонажа с физикой центр всегда в тазу",
+	sa_ctr_on = "Центр следует за скелетом: изменено ключей — %s", sa_ctr_off = "Центр стоит на месте: изменено ключей — %s",
+	sa_ctr_attached = "Этот объект ведёт другой: сначала отвяжите его",
+	hist_sa_center = "центр модели",
+	sa_vis_row = "Видимость", sa_vis_key_set = "Ключ видимости на кадре %s", sa_vis_clear = "Убрать ключи видимости",
+	sa_vis_menu = "Ключ видимости здесь", sa_vis_0 = "Виден везде", sa_vis_1 = "Скрыт во вьюпорте, виден на рендере",
+	sa_vis_2 = "Виден во вьюпорте, скрыт на рендере", sa_vis_3 = "Скрыт везде",
+	sa_vis_hint = "Переключено на всём таймлайне. Чтобы переключить с этого кадра, нажмите K сейчас или включите «Автоключ»",
+	sa_lip_row = "Липсинк", sa_lip_clear = "Убрать липсинк этого персонажа",
+	sa_lip_key_here = "Ключ рта здесь", sa_lip_clear_none = "У этого персонажа нет липсинка",
 	-- a0.6: готовые движения и пролёты камеры
 	sa_easy = "Готовое движение: персонажу — ходьба, жесты, танцы…; камере — наезд, облёт, панорама…",
 	sa_easy_need = "Сначала выберите персонажа или камеру",

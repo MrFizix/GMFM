@@ -164,6 +164,27 @@ local function send(ent, shapes, how)
 	SPeditor.Notify("#" .. how, 0)
 end
 
+-- (fork) does a character have a lip sync (keys of its own on the face track)
+function SA.HasLip(ent)
+	local lp = SA.LipParts(ent)
+	for _, k in ipairs(lp and SA.tracks[SA.FaceTrack(SA.UID(ent))] or {}) do
+		if SA.IsLipKey(lp, k.only, k.skip, k.pe) then return true end
+	end
+	return false
+end
+
+-- (fork) the lip sync of a character taken off: no shapes; the mouth goes back to the face keys
+function SA.ClearLip(ent)
+	if not SA.LipParts(ent) then return end
+	local id = SA.NextOp()
+	COMP:NetStart("Lip")
+	net.WriteUInt(id, 32)
+	net.WriteUInt(SA.UID(ent), 32)
+	net.WriteUInt(0, 16)
+	net.SendToServer()
+	SA.PushOpHistory("sa lipsync clear", id)
+end
+
 -- one shape a frame: of two in the same frame a closed mouth wins (lips must meet on m, b, p),
 -- otherwise the more open one
 local function put(byFrame, f, c)

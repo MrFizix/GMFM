@@ -463,6 +463,7 @@ local function captureWithMapAs(mat, src, W, H)
 	render.Clear(0, 0, 0, 255, true, true)
 	render.WorldMaterialOverride(mat)
 	render.BrushMaterialOverride(mat)
+	local showBack = SPeditor.Client.HideForPass()       -- (fork) hidden in the render (cl_scene.lua)
 	local ok, err = pcall(function()
 		render.RenderView({
 			x = 0, y = 0, w = W, h = H,
@@ -470,6 +471,7 @@ local function captureWithMapAs(mat, src, W, H)
 			drawhud = false, drawviewmodel = false, drawmonitors = false,
 		})
 	end)
+	showBack()
 	render.WorldMaterialOverride()
 	render.BrushMaterialOverride()
 	local data = ok and render.Capture({ format = "rgb", x = 0, y = 0, w = W, h = H }) or nil
