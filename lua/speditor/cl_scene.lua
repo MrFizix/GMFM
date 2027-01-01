@@ -77,7 +77,7 @@ function C.BuildEntityList()
 		elseif C.IsEffect(e) then
 			kind, base = "effect", e:GetFxName()
 			if base == "" then base = SPeditor.L("obj_name_effect") end
-			-- (fork) an effect of its own kind names itself (cl_effects.lua: SPeditor.FxKinds)
+			-- an effect of its own kind names itself (cl_effects.lua: SPeditor.FxKinds)
 			local k = SPeditor.FxKinds and SPeditor.FxKinds[e:GetFxSource()]
 			if k and k.BaseName then base = k.BaseName(e) end
 		else

@@ -19,11 +19,11 @@ function S.IsAux(ent)     return S.IsLight(ent) or S.IsCamera(ent) or S.IsEffect
 local function kindOf(ent)
 	if S.IsLight(ent) then return "light" end
 	if S.IsCamera(ent) then return "camera" end
-	-- (fork) decals count apart: a wall shot through holds many of them (cl_decals.lua)
+	-- decals count apart: a wall shot through holds many of them (cl_decals.lua)
 	if S.IsEffect(ent) then
 		local src = ent:GetFxSource()
 		if src == "decal" then return "decal" end
-		-- (fork) curves and their points count apart too (cl_curves.lua)
+		-- curves and their points count apart too (cl_curves.lua)
 		if src == "curve" or src == "curvept" then return "curve" end
 		return "effect"
 	end
@@ -93,10 +93,21 @@ local function otherValue(kind, v)
 	if kind == "Angle" then return v + Angle(0.001, 0, 0) end
 end
 
+local function sameNW2(a, b)
+	if a == b then return true end
+	-- GetNW2VarTable gives a Float back rounded to float32, while otherValue keeps a Lua
+	-- double: 1 + 0.001 ~= 1.001f, so a plain == never brought a float back (VMFov stayed
+	-- 0.002 and every model of a loaded scene passed for a first-person view model)
+	if isnumber(a) and isnumber(b) then
+		return math.abs(a - b) <= 1e-5 * math.max(1, math.abs(a), math.abs(b))
+	end
+	return false
+end
+
 function S.ResendNW2(ent, delay)
 	if game.SinglePlayer() then return end
 	timer.Simple(delay or 0.1, function()
-		if not IsValid(ent) then return end
+		if not IsValid(ent) or ent.SPeditor_Resend then return end
 		local real = {}
 		for key, t in pairs(ent:GetNW2VarTable() or {}) do
 			local set = istable(t) and NW2_SET[t.type]
@@ -108,13 +119,15 @@ function S.ResendNW2(ent, delay)
 				end
 			end
 		end
+		ent.SPeditor_Resend = true
 		timer.Simple(0.1, function()
 			if not IsValid(ent) then return end
 			for key, r in pairs(real) do
 				-- changed meanwhile by the editor itself: that value stands
 				local now = ent:GetNW2VarTable()[key]
-				if now and now.value == r.other then ent[r.set](ent, key, r.value) end
+				if now and sameNW2(now.value, r.other) then ent[r.set](ent, key, r.value) end
 			end
+			ent.SPeditor_Resend = nil
 		end)
 	end)
 end
@@ -129,8 +142,14 @@ function S.StoreFlexHome(ent)
 	ent.SPeditor_FlexHome = home
 end
 
+function S.OwnerKey(ply)
+	if not IsValid(ply) then return "local" end
+	return ply:SteamID64() or ("id:" .. tostring(ply:SteamID()))
+end
+
 function S.Track(ply, ent)
 	ent.SPeditor_Owner = ply
+	ent.SPeditor_SaveOwner = S.OwnerKey(ply)
 	ent:SetNW2Bool("SPeditor_Ent", true)
 	ent:SetNW2Entity("SPeditor_OwnerPly", ply)    -- for the client: whose object it is
 	local uid = (S.NextUID[ply] or 0) + 1
@@ -1110,6 +1129,26 @@ SPeditor.Hook("Think", "SPeditor.RagdollGuard", function()
 end)
 
 ---------------------------------------------------------------------
+-- A model without physics (prop_dynamic) plays its idle sequence and the engine puts its face
+-- weights back on every bone setup: a face edit or a paused face key is re-applied here.
+-- Ragdolls keep their flex weights themselves.
+---------------------------------------------------------------------
+SPeditor.Hook("Think", "SPeditor.FlexHold", function()
+	for _, list in pairs(S.Owned) do
+		for _, ent in ipairs(list) do
+			if IsValid(ent) and ent.SPeditor_FlexHold and ent:GetClass() ~= "prop_ragdoll" and not S.IsAux(ent) then
+				local nf = ent:GetFlexNum() or 0
+				for id, want in pairs(ent.SPeditor_FlexHold) do
+					if id < nf and math.abs(SPeditor.FlexGet(ent, id) - want) > 0.002 then
+						SPeditor.FlexSet(ent, id, want)
+					end
+				end
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------------
 -- Models
 ---------------------------------------------------------------------
 -- (fork) a character whose physics was switched off: saved, copied and restored as it is (it used to come
@@ -1207,7 +1246,7 @@ end
 -- along axes, disabling the shadow. look — a table of plain numbers and strings (fit for
 -- JSON), nil fields mean "default":
 -- { color = { r, g, b, a }, material = "path", submats = { ["0"] = "path" },
---     stretch = { x, y, z }, noshadow = true }
+-- stretch = { x, y, z }, noshadow = true }
 -- Stretching is not a physical size: the client draws the model with a scale matrix
 -- (cl_scene.lua), so only props have it, like regular scale.
 ---------------------------------------------------------------------
@@ -1314,7 +1353,7 @@ function S.ApplyLook(ent, d)
 	ent:SetNW2String("SPeditor_Tints", table.concat(tints, ";"))
 
 	-- the Face Poser's flex scale (b0.2.3): every face slider goes this many times further
-	-- (fork: down to -5, as the Face Poser's own Flex Scale slider goes)
+	-- (down to -5, as the Face Poser's own Flex Scale slider goes)
 	local fs = (ent:GetFlexNum() or 0) > 0 and SPeditor.Clamp(d.flexscale, -5, 10, 1) or 1
 	if math.abs(fs - 1) < 0.001 then fs = 1 end
 	if ent:GetFlexScale() ~= fs then ent:SetFlexScale(fs) end
@@ -1597,7 +1636,7 @@ function S.ApplyEffect(ent, d)
 		ent:SetNW2String("SPeditor_FxAtt", att)
 		ent:SetNW2Int("SPeditor_FxOn", att ~= "" and math.floor(SPeditor.Num(d.on, 0)) or 0)
 	end
-	-- (fork) a spy's invisibility, a change of material: the object it acts on, by its UID
+	-- a spy's invisibility, a change of material: the object it acts on, by its UID
 	if d.on ~= nil and SPeditor.TargetEffects[ent:GetFxSource()] and ent:GetNW2String("SPeditor_FxAtt", "") == "" then
 		ent:SetNW2Int("SPeditor_FxOn", math.max(math.floor(SPeditor.Num(d.on, 0)), 0))
 	end
@@ -1617,9 +1656,9 @@ function S.SpawnEffect(ply, d)
 	ent:Spawn()
 	S.ApplyEffect(ent, d)
 	S.Track(ply, ent)
-	-- (fork) a decal put on an object of the scene sticks to it: attached to the bone it lies on
+	-- a decal put on an object of the scene sticks to it: attached to the bone it lies on
 	-- (cl_decals.lua); a loaded scene or a copy brings its attachment by itself
-	-- (fork) the point of a curve likewise sticks to its curve (cl_curves.lua)
+	-- the point of a curve likewise sticks to its curve (cl_curves.lua)
 	if (ent:GetFxSource() == "decal" or ent:GetFxSource() == "curvept") and d.stick ~= nil then
 		local par = S.FindUID(ply, math.floor(SPeditor.Num(d.stick, 0)))
 		if IsValid(par) and par ~= ent then S.Attach(ent, par, math.floor(SPeditor.Num(d.bone, -1))) end
@@ -1632,7 +1671,7 @@ function S.EffectData(ent, pos)
 	for _, f in ipairs(SPeditor.EffectFields) do d[f.key] = ent["Get" .. f.nw](ent) end
 	local att = ent:GetNW2String("SPeditor_FxAtt", "")
 	if att ~= "" then d.att, d.on = att, ent:GetNW2Int("SPeditor_FxOn", 0) end
-	-- (fork) the object a spy's invisibility hides (saved by its number in the scene, a copy hides it too)
+	-- the object a spy's invisibility hides (saved by its number in the scene, a copy hides it too)
 	if att == "" and SPeditor.TargetEffects[d.src] and ent:GetNW2Int("SPeditor_FxOn", 0) ~= 0 then d.on = ent:GetNW2Int("SPeditor_FxOn", 0) end
 	return d
 end
@@ -1725,6 +1764,7 @@ local function resetBones(ent)
 end
 
 local function resetFlex(ent)
+	ent.SPeditor_FlexHold = nil
 	if ent.SPeditor_FlexHome then
 		for i, w in pairs(ent.SPeditor_FlexHome) do ent:SetFlexWeight(i, w) end
 	else
@@ -1966,6 +2006,7 @@ function S.ApplyPose(ent, pose)
 			local id = mapFlex(k)
 			if id and tonumber(w) then byId[id] = tonumber(w) end
 		end
+		ent.SPeditor_FlexHold = nil
 		if pose.flexHome then
 			-- new poses and scenes: sliders the pose does not hold stay at the face the model
 			-- came with (a TF2 mercenary's two-sided sliders rest at the bottom, not at zero)
@@ -2093,7 +2134,7 @@ S.Receive("Duplicate", function(ply)
 	S.SendSpawned(ply, copy)
 end)
 
--- (fork) the copies of a curve's array made objects of their own (cl_curves.lua): the object,
+-- the copies of a curve's array made objects of their own (cl_curves.lua): the object,
 -- and for every copy the place and turn of its root; each copy is attached to the curve
 S.Receive("CurveRealize", function(ply)
 	local curve = S.ReadOwned(ply)

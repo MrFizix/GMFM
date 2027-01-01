@@ -92,7 +92,7 @@ function E.Files()
 			end
 		end
 	end
-	-- (fork) the particles of other mounted games (Team Fortress 2, Counter-Strike: Source…): a
+	-- the particles of other mounted games (Team Fortress 2, Counter-Strike: Source…): a
 	-- game's folder name works as a path for file.Find
 	local gameOf = {}
 	for _, g in ipairs(engine.GetGames() or {}) do
@@ -283,12 +283,12 @@ function E.LuaList()
 	return out
 end
 
--- (fork) Effects of their own kind, drawn by their own files on the objects of the scene, not
+-- Effects of their own kind, drawn by their own files on the objects of the scene, not
 -- played here: a spy's invisibility (cl_cloak.lua), a change of material (cl_matfx.lua), a decal
 -- (cl_decals.lua). Each file puts its table here under its source, with what the windows ask of it:
---   List() -> { { name, title } }      Spawn(name)       Replace(ent, item)     BaseName(ent)
---   Presets(ent, header, row)          Controls(panel, ent, ctrl)              Preview(ent)
---   folder, hint (string ids), icon    — the folder of the Effects window
+-- List() -> { { name, title } }      Spawn(name)       Replace(ent, item)     BaseName(ent)
+-- Presets(ent, header, row)          Controls(panel, ent, ctrl)              Preview(ent)
+-- folder, hint (string ids), icon    — the folder of the Effects window
 SPeditor.FxKinds = SPeditor.FxKinds or {}
 SPeditor.FxKindOrder = SPeditor.FxKindOrder or {}
 function E.RegisterKind(src, kind)
@@ -300,9 +300,9 @@ function E.Kind(ent)
 end
 
 -- an effect that plays by itself and cannot be stopped at a moment
--- ((fork) the effects of their own kind are neither: they are drawn on their objects)
+-- the effects of their own kind are neither: they are drawn on their objects)
 function E.IsLive(ent)
-	if not IsValid(ent) then return false end
+	if not IsValid(ent) or not ent.GetFxSource then return false end
 	local src = ent:GetFxSource()
 	return src ~= "pcf" and not SPeditor.FxKinds[src]
 end
@@ -513,7 +513,7 @@ function E.Update(ent)
 	end
 	local now = RealTime()
 	if st.preview and (now - st.preview > E.PREVIEW_MAX or st.done) then st.preview = nil end
-	-- (fork) an effect of its own kind has nothing to play here: its file draws it on its object
+	-- an effect of its own kind has nothing to play here: its file draws it on its object
 	if SPeditor.FxKinds[ent:GetFxSource()] then return end
 
 	local key = keyOf(ent)

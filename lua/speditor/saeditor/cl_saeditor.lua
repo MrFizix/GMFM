@@ -1402,13 +1402,13 @@ function SA.SequenceList(ent, model)
 end
 
 -- opts = { step = a key every N frames, loops = repeats, root = move the character, speed = speed,
---          start = the first frame (the current one by default),
---          pos, yaw = where the character stands and looks (by default — where the ragdoll is),
---          cycle0, cycle1 = the part of the animation to take (0..1),
---          frames = the exact length in timeline frames (instead of speed),
---          params = { pose parameter = value } (aim_yaw, aim_pitch, move_yaw …),
---          model = the model whose animation seq is (by default the character's own): its
---          bones are matched to the character's by name }
+-- start = the first frame (the current one by default),
+-- pos, yaw = where the character stands and looks (by default — where the ragdoll is),
+-- cycle0, cycle1 = the part of the animation to take (0..1),
+-- frames = the exact length in timeline frames (instead of speed),
+-- params = { pose parameter = value } (aim_yaw, aim_pitch, move_yaw …),
+-- model = the model whose animation seq is (by default the character's own): its
+-- bones are matched to the character's by name }
 -- Returns the number of keys, the last frame, the place and the yaw of the character at the end.
 -- A model without physics (prop_dynamic, e.g. a model ported from SFM with no ragdoll): every
 -- bone gets the turn it has in the animation relative to the model's base pose as a bone
@@ -1586,7 +1586,9 @@ local function importOnProp(ent, seq, opts)
 			if rp then bones[#bones + 1] = { bone = b, cb = cb, cp = cp, root = par < 0, rp = rp, ra = ra } end
 		end
 	end
-	if #bones < (only and 1 or 2) then
+	-- (r1.3) one bone is enough for a model without physics (a vehicle rotor or a single-bone
+	-- prop_dynamic): its turn and shift become keys. No bones at all — there is nothing to key.
+	if #bones < 1 then
 		csm:Remove() rest:Remove()
 		SPeditor.Notify("#sa_imp_skeleton", 1)
 		return false
@@ -1684,7 +1686,7 @@ function SA.PlaceCopy(ent, csm, rootBone, pose, opts)
 end
 
 function SA.ImportSequence(ent, seq, opts)
-	if IsValid(ent) and not C.IsRagdoll(ent) and not C.IsAux(ent) and (ent:GetBoneCount() or 0) > 1 then
+	if IsValid(ent) and not C.IsRagdoll(ent) and not C.IsAux(ent) and (ent:GetBoneCount() or 0) >= 1 then
 		return importOnProp(ent, seq, opts)
 	end
 	if not C.IsRagdoll(ent) then

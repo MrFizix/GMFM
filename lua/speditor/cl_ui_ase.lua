@@ -279,11 +279,11 @@ function UI.BuildASE(body)
 		m:AddOption(L("spawn_point"), function() UI.SpawnLight(0) end):SetIcon("icon16/lightbulb_off.png")
 		UI.LightKindMenu(m)
 		m:AddOption(L("eff_add"), function() UI.ToggleEffects() end):SetIcon("icon16/lightning_add.png")
-		-- (fork) the decals have a window of their own (cl_decals.lua)
+		-- the decals have a window of their own (cl_decals.lua)
 		if SPeditor.Decals and SPeditor.Decals.ToggleWindow then
 			m:AddOption(L("dec_create"), function() SPeditor.Decals.ToggleWindow() end):SetIcon("icon16/paintcan.png")
 		end
-		-- (fork) curves and arrays along them (cl_curves.lua)
+		-- curves and arrays along them (cl_curves.lua)
 		if SPeditor.Curves and SPeditor.Curves.AddMenu then SPeditor.Curves.AddMenu(m) end
 		m:AddSpacer()
 		SPeditor.Place.AddMenu(m)
@@ -322,7 +322,7 @@ function UI.BuildASE(body)
 			end):SetChecked(GetConVar("gmfm_ase_merged"):GetBool())
 		end
 		m:AddSpacer()
-		-- (fork) GMod's Poser tool panels or the SFM sliders in the control column
+		-- GMod's Poser tool panels or the SFM sliders in the control column
 		local GP = SPeditor.GModPosers
 		if GP then
 			m:AddOption(L("gp_mode"), function()
@@ -438,7 +438,7 @@ function UI.BuildASE(body)
 	split.Think = function(s)
 		if sized or s:GetWide() < 50 then return end
 		sized = true
-		-- the skeleton is deeper than the groups: its column is wider; (fork) GMod's tool panels
+		-- the skeleton is deeper than the groups: its column is wider; GMod's tool panels
 		-- want a wider control column than the sliders
 		local GP = SPeditor.GModPosers
 		local gp = GP and GP.Enabled()
@@ -555,7 +555,7 @@ function UI.BuildASE(body)
 			return
 		end
 
-		-- (fork) an effect of its own kind (invisibility, a change of material, a decal) has
+		-- an effect of its own kind (invisibility, a change of material, a decal) has
 		-- presets of its own (cl_effects.lua: SPeditor.FxKinds)
 		local kind = C.IsEffect(ent) and SPeditor.FxKinds and SPeditor.FxKinds[ent:GetFxSource()]
 		if kind and kind.Presets then
@@ -747,7 +747,7 @@ function UI.BuildASE(body)
 		local F = SPeditor.Fingers
 		local hand = F.Hands(ent)[side]
 		if not hand then return end
-		-- (fork) GMod's own Finger Poser panel (cl_gmodposers.lua)
+		-- GMod's own Finger Poser panel (cl_gmodposers.lua)
 		local GP = SPeditor.GModPosers
 		if GP and GP.Enabled() then GP.FingerPanel(controls, ent, side) return end
 		ctrlHeader(L("fp_hand_" .. side), side == "R" and COL.RED or COL.GREEN)
@@ -1150,7 +1150,7 @@ function UI.BuildASE(body)
 	end
 
 	local function effectControls(ent)
-		-- (fork) an effect of its own kind has controls of its own (cl_effects.lua: SPeditor.FxKinds)
+		-- an effect of its own kind has controls of its own (cl_effects.lua: SPeditor.FxKinds)
 		local kind = SPeditor.FxKinds and SPeditor.FxKinds[ent:GetFxSource()]
 		if kind and kind.Controls then
 			kind.Controls(controls, ent, ctrl)
@@ -1181,7 +1181,7 @@ function UI.BuildASE(body)
 		field("time", L("eff_time"), 0, 10, 2)
 		if live then field("scale", L("eff_scale"), 0.05, 10, 2) end
 		field("length", L("eff_length"), 0, 2000, 0)
-		-- (fork) the points of the effect: dragged in the viewport, or put with a click (cl_fxpoints.lua)
+		-- the points of the effect: dragged in the viewport, or put with a click (cl_fxpoints.lua)
 		local FXP = SPeditor.FxPoints
 		if FXP then
 			UI.LinkRow(controls, L("fxp_pick1"), COL.TEXT, nil, function() FXP.PickPoint(ent, 1) end)
@@ -1257,11 +1257,14 @@ function UI.BuildASE(body)
 			return
 		end
 
-		-- (fork) GMod's own Poser tools instead of the sliders (cl_gmodposers.lua)
+		-- GMod's own Poser tools instead of the sliders (cl_gmodposers.lua)
 		local GP = SPeditor.GModPosers
 		local gmodTools = GP and GP.Enabled()
 		if (scope == "all" or scope == "eyes") and hasEyes(ent) then
-			if gmodTools then
+			-- GMod's Eye Poser needs the model's "eyes" attachment; without it the old eye
+			-- sliders still work (a ragdoll aims its eyes without an attachment)
+			local eyeAtt = ent.LookupAttachment and ent:LookupAttachment("eyes") or 0
+			if gmodTools and eyeAtt > 0 then
 				GP.EyePanel(controls, ent)
 			else
 				if scope == "all" then ctrlHeader(L("grp_eyes")) end
@@ -1289,7 +1292,7 @@ function UI.BuildASE(body)
 				end
 			end
 		end
-		-- (fork) the Finger Poser for the whole model too: the hand is chosen in its panel (a selected
+		-- the Finger Poser for the whole model too: the hand is chosen in its panel (a selected
 		-- hand bone shows the panel of its hand above)
 		if gmodTools and scope == "all" and not cur.hand then GP.FingerPanel(controls, ent) end
 		if scope == "all" or boneGroup then
@@ -1731,7 +1734,7 @@ function UI.BuildASE(body)
 				end
 			end
 			node.DoClick = function()
-				-- (fork) a tool waiting for an object (the object of an array, of an invisibility…)
+				-- a tool waiting for an object (the object of an array, of an invisibility…)
 				-- takes the one clicked in the list instead of selecting it
 				if C.placeTool and C.placeTool.takeObject then
 					C.placeTool.takeObject(ent)
@@ -1750,8 +1753,8 @@ function UI.BuildASE(body)
 				objectMenu(obj, was)
 			end
 
-			-- (fork) a curve has its own icon, and its points inside it (cl_curves.lua)
-			-- (fork) an effect of its own kind shows its own icon (a decal, a change of material, an
+			-- a curve has its own icon, and its points inside it (cl_curves.lua)
+			-- an effect of its own kind shows its own icon (a decal, a change of material, an
 			-- invisibility: cl_effects.lua, SPeditor.FxKinds)
 			local kind = C.IsEffect(ent) and SPeditor.FxKinds and SPeditor.FxKinds[ent:GetFxSource()]
 			if kind and kind.icon then node:SetIcon(kind.icon) end
@@ -1805,7 +1808,7 @@ function UI.BuildASE(body)
 			end
 		end
 		for _, obj in ipairs(C.BuildEntityList()) do
-			-- (fork) a curve is one object in the list: its points are taken in the viewport (cl_curves.lua)
+			-- a curve is one object in the list: its points are taken in the viewport (cl_curves.lua)
 			local isPoint = C.IsEffect(obj.ent) and obj.ent:GetFxSource() == "curvept"
 			if IsValid(obj.ent) and not isPoint and (q == "" or string.find(string.lower(obj.name), q, 1, true)) then
 				local ok, err = pcall(addObject, obj)

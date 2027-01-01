@@ -3,12 +3,13 @@
 SPeditor = SPeditor or {}
 SPeditor.Name     = "GM:FM"
 SPeditor.FullName = "Garry's Mod Filmmaker"
-SPeditor.Version = "r1.2.3"
+SPeditor.Version = "r1.3"
 SPeditor.VersionBase = "r1.2"   -- the release the patch builds on: About lists its news under the patch's
-SPeditor.VersionPrev = "r1.2.2"   -- the patch before this one
+SPeditor.VersionPrev = "r1.2.3"   -- the patch before this one
 -- every update since b0.1, newest first: version, release date, prefix of its news in the
 -- language files (About → What's new, b0.2.4)
 SPeditor.History = {
+	{ "r1.3", "", "about_r13_" },
 	{ "r1.2.3", "2026-12-16", "about_r123_" },
 	{ "r1.2.2", "", "about_r122_" },
 	{ "r1.2.1", "", "about_r121_" },
@@ -59,7 +60,7 @@ SPeditor.Net = {
 	SceneSave     = "SPeditor_SceneSave",
 	SceneLoad     = "SPeditor_SceneLoad",
 	SceneLoaded   = "SPeditor_SceneLoaded",
-	SceneMerge    = "SPeditor_SceneMerge",      -- (fork) add a saved scene to the current one
+	SceneMerge    = "SPeditor_SceneMerge",      -- add a saved scene to the current one
 	SceneMerged   = "SPeditor_SceneMerged",
 	SceneList     = "SPeditor_SceneList",
 	SceneListData = "SPeditor_SceneListData",
@@ -89,7 +90,7 @@ SPeditor.Net = {
 	ShadowCtl     = "SPeditor_ShadowCtl",
 	ViewPos       = "SPeditor_ViewPos",
 	EffectSpawn   = "SPeditor_EffectSpawn",
-	CurveRealize  = "SPeditor_CurveRealize",   -- (fork) the copies of a curve's array made objects
+	CurveRealize  = "SPeditor_CurveRealize",   -- the copies of a curve's array made objects
 	EffectEdit    = "SPeditor_EffectEdit",
 	AdoptList     = "SPeditor_AdoptList",
 	AdoptListData = "SPeditor_AdoptListData",
@@ -131,13 +132,13 @@ SPeditor.DefaultLightTexture = "effects/flashlight001"
 
 -- Motion of a scene camera (a0.3): shake and smoothness. One list for client and server.
 -- key — field name in state tables and in the CameraEdit message, nw — NetworkVar name.
---   shake     how far the camera is thrown about, units (0 — it stands still)
---   shakerot  how far it is turned about, degrees
---   shakefreq how fast, shakes per second
---   smooth    smoothing of the camera's path in an animation, seconds: the camera does not
---             stop and turn sharply at the keys but floats through them
---   znear     the near clipping plane, units (b0.2.2, SFM's znear): what is closer to the lens
---             than this is cut away — a smaller one lets the camera come right up to a face
+-- shake     how far the camera is thrown about, units (0 — it stands still)
+-- shakerot  how far it is turned about, degrees
+-- shakefreq how fast, shakes per second
+-- smooth    smoothing of the camera's path in an animation, seconds: the camera does not
+-- stop and turn sharply at the keys but floats through them
+-- znear     the near clipping plane, units (b0.2.2, SFM's znear): what is closer to the lens
+-- than this is cut away — a smaller one lets the camera come right up to a face
 SPeditor.CameraFields = {
 	{ key = "shake",     nw = "ShakeAmp",  min = 0,   max = 40, default = 0 },
 	{ key = "shakerot",  nw = "ShakeRot",  min = 0,   max = 15, default = 0 },
@@ -152,17 +153,17 @@ SPeditor.CameraFields = {
 }
 
 -- Effect objects (a0.3, the speditor_effect entity). An effect is one of:
---   pcf  — a particle system of the engine (the game's own .pcf files and those of addons);
---          the editor can stop it at any moment, so it has an exact "moment" in a still;
---   tool — an effect of the Emitter tool of the sandbox (the "EffectType" list);
---   lua  — an effect started with util.Effect (engine and Lua effects, addons included).
+-- pcf  — a particle system of the engine (the game's own .pcf files and those of addons);
+-- the editor can stop it at any moment, so it has an exact "moment" in a still;
+-- tool — an effect of the Emitter tool of the sandbox (the "EffectType" list);
+-- lua  — an effect started with util.Effect (engine and Lua effects, addons included).
 -- The last two play by themselves and cannot be stopped: they are started over, not frozen.
 -- key — field name in state tables, nw — NetworkVar name of the entity.
 SPeditor.EffectSources = { pcf = true, tool = true, lua = true, cloak = true, decal = true, matfx = true, curve = true, curvept = true }
--- (fork) the effects that act on an object of the scene, kept by its UID in SPeditor_FxOn
+-- the effects that act on an object of the scene, kept by its UID in SPeditor_FxOn
 SPeditor.TargetEffects = { cloak = true, matfx = true, curve = true }
 
--- (fork) cloak — a spy's invisibility on an object of the scene (cl_cloak.lua). It is no particle
+-- cloak — a spy's invisibility on an object of the scene (cl_cloak.lua). It is no particle
 -- effect: the object it hides is SPeditor_FxOn (its UID), the name is the style, the moment
 -- (FxTime) is how invisible the object is, 0…1 (keyed like any moment), FxScale the strength of
 -- the ripple, and the "file" holds the colour and whether objects attached to it vanish too:
@@ -182,7 +183,7 @@ SPeditor.EffectFields = {
 	{ key = "length", nw = "FxLength", min = 0,    max = 8000, default = 0 },      -- distance to the second point (tracers, beams)
 }
 
--- (fork) decal — a decal of the engine (cl_decals.lua): the name is its material
+-- decal — a decal of the engine (cl_decals.lua): the name is its material
 -- ("decals/blood3"), the moment (FxTime) above 0 shows it, FxScale is its size. It lies where the
 -- arrow of the effect meets a surface; put on an object it is attached to the bone it lies on.
 function SPeditor.CleanDecalPath(s)
@@ -192,12 +193,12 @@ function SPeditor.CleanDecalPath(s)
 	return s
 end
 
--- (fork) matfx — an object of the scene goes from its own material to another (cl_matfx.lua):
+-- matfx — an object of the scene goes from its own material to another (cl_matfx.lua):
 -- the object is SPeditor_FxOn, the name the way it goes, the moment (FxTime) how far, 0…1,
 -- FxScale the width of the edge, and the file "material|R G B E W": the material, the colour of
 -- the glowing edge, E = 1 — the edge glows, W = 1 — the objects attached to it change too.
 SPeditor.MatFxStyles = { up = true, down = true, arrow = true, fade = true }
--- (fork) curve (cl_curves.lua): a Bezier curve whose points are effects "curvept" attached to it
+-- curve (cl_curves.lua): a Bezier curve whose points are effects "curvept" attached to it
 -- (FxFile of a point: its number on the curve; its turn: the tangent; FxLength: the handles). The
 -- curve's FxName is the shape it was made as, FxFile "closed count align mode thick R G B": closed
 -- 0/1, the number of copies of its array, the copies turned along it 0/1, mode s — the copies
@@ -278,7 +279,7 @@ SPeditor.Config = {
 	MaxLights       = 24,
 	MaxCameras      = 16,
 	MaxEffects      = 64,
-	MaxDecals       = 256,     -- (fork) decals (cl_decals.lua), apart from the effects
+	MaxDecals       = 256,     -- decals (cl_decals.lua), apart from the effects
 	MaxSceneName    = 48,
 	MaxMetaLen      = 8000,
 	AutosaveKeep    = 5,       -- how many autosaves to keep

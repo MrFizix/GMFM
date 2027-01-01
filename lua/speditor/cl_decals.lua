@@ -1,5 +1,5 @@
 --[[
-(fork) Decals: blood, bullet holes, scorch marks, paint and the other decals of the game, put on
+ Decals: blood, bullet holes, scorch marks, paint and the other decals of the game, put on
 the map and on the objects of the scene with clicks, kept in the scene and keyed on the timeline.
 A decal is an effect object of its own kind ("decal", the speditor_effect entity, sh_config.lua):
 Effects window → "Decals", then clicks on surfaces in the viewport. What the effect keeps:
@@ -235,7 +235,7 @@ local function randomVariant(key, not_)
 	return m
 end
 
-function D.IsDecal(e) return IsValid(e) and e:GetClass() == "speditor_effect" and e:GetFxSource() == "decal" end
+function D.IsDecal(e) return IsValid(e) and e:GetClass() == "speditor_effect" and e.GetFxSource ~= nil and e:GetFxSource() == "decal" end
 
 ---------------------------------------------------------------------
 -- Surfaces

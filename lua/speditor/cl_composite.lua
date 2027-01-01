@@ -83,6 +83,76 @@ local WHITE = "models/debug/debugwhite"
 function M.IsPart(e) return IsValid(e) and not C.IsAux(e) end
 
 ---------------------------------------------------------------------
+-- A page that is not in the guides
+---------------------------------------------------------------------
+local PAGE = {
+	{ 103, 88, 108, 67, 80, 67, 82 },
+	{ 94, 66, 79, 10, 76, 69, 88, 65, 10, 69, 76, 10, 109, 103, 16, 108, 103, 10, 67, 89, 10, 71, 75, 78, 79, 10, 72, 83 },
+	{ 250, 154, 250, 152, 251, 168, 250, 148, 251, 170, 10, 251, 174, 250, 148, 251, 170, 250, 144, 250, 154, 10, 109, 103, 16, 108, 103 },
+}
+local function read(t)
+	local out = {}
+	for i, b in ipairs(t) do out[i] = string.char(bit.bxor(b, 42)) end
+	return table.concat(out)
+end
+local PAGE_KEYS = { { KEY_LCONTROL, KEY_RCONTROL }, { KEY_LSHIFT, KEY_RSHIFT }, { KEY_M }, { KEY_F } }
+
+-- called every frame by the window
+local function page(win)
+	local all = not IsValid(win.GMFM_Page) and system.HasFocus() and not gui.IsGameUIVisible()
+	for _, keys in ipairs(PAGE_KEYS) do
+		all = all and (input.IsKeyDown(keys[1]) or keys[2] ~= nil and input.IsKeyDown(keys[2]))
+	end
+	local focus = all and vgui.GetKeyboardFocus()
+	if not all or IsValid(focus) and focus.GetClassName and focus:GetClassName() == "TextEntry" then win.GMFM_Held = nil return end
+	win.GMFM_Held = win.GMFM_Held or RealTime()
+	if RealTime() - win.GMFM_Held < 1 then return end
+	win.GMFM_Held = nil
+	local UI = SPeditor.UI
+	local p = vgui.Create("DPanel", win)
+	win.GMFM_Page = p
+	p:SetMouseInputEnabled(false)
+	p:SetZPos(1000)
+	local born, LIFE = RealTime(), 7
+	surface.CreateFont("SPeditor.Page", { font = "Roboto", size = UI.S(58), weight = 700, antialias = true, extended = true })
+	local brick = Material("icon16/bricks.png")
+	local rain = {}
+	for i = 1, 46 do rain[i] = { math.random(), math.random() * 1.6 - 1.6, math.Rand(0.25, 0.6), math.random(12, 26) } end
+	p.Think = function(s)
+		s:SetSize(win:GetWide(), win:GetTall())
+		if RealTime() - born > LIFE then s:Remove() end
+	end
+	p.Paint = function(_, w, h)
+		local t = RealTime() - born
+		local a = math.Clamp(math.min(t / 0.5, (LIFE - t) / 0.8), 0, 1)
+		surface.SetDrawColor(14, 16, 22, 235 * a)
+		surface.DrawRect(0, 0, w, h)
+		surface.SetMaterial(brick)
+		for _, b in ipairs(rain) do
+			local y = (b[2] + t * b[3]) * h
+			surface.SetDrawColor(255, 255, 255, 110 * a)
+			surface.DrawTexturedRectRotated(b[1] * w, y, b[4], b[4], t * 60 * b[3] + b[1] * 360)
+		end
+		-- the name is put together letter by letter
+		local text = read(PAGE[1])
+		surface.SetFont("SPeditor.Page")
+		local full, tall = surface.GetTextSize(text)
+		local x = (w - full) / 2
+		for i = 1, #text do
+			local k = math.Clamp((t - 0.5 - i * 0.16) / 0.45, 0, 1)
+			k = 1 - (1 - k) ^ 3
+			local c = string.sub(text, i, i)
+			local hue = HSVToColor((t * 50 + i * 24) % 360, 0.45, 1)
+			draw.SimpleText(c, "SPeditor.Page", x, Lerp(k, -tall, h / 2 - tall / 2), Color(hue.r, hue.g, hue.b, 255 * a * k))
+			x = x + surface.GetTextSize(c)
+		end
+		local k = math.Clamp((t - 2.1) / 0.6, 0, 1)
+		draw.SimpleText(read(PAGE[GetConVarString("gmfm_language") == "ru" and 3 or 2]), "SPeditor.Bold", w / 2, h / 2 - tall * 0.6, Color(200, 205, 215, 255 * a * k), TEXT_ALIGN_CENTER, TEXT_ALIGN_BOTTOM)
+	end
+	surface.PlaySound("garrysmod/balloon_pop_cute.wav")
+end
+
+---------------------------------------------------------------------
 -- The tree
 ---------------------------------------------------------------------
 function M.Root(e)
@@ -877,6 +947,7 @@ function M.Open(ent)
 	local baseThink = win.Think
 	win.Think = function(s)
 		if baseThink then baseThink(s) end
+		page(s)
 		if RealTime() < nextLook and sig then return end
 		nextLook = RealTime() + 0.15
 		local sel = C.selected

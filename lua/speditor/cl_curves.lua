@@ -1,5 +1,5 @@
 --[[
-(fork) Curves and arrays along them, as in Blender: Create → Curve → a circle, a line, an arc, a
+ Curves and arrays along them, as in Blender: Create → Curve → a circle, a line, an arc, a
 square, a wave, a spiral, or one drawn with clicks.
 
 A curve is an effect object of its own kind ("curve", sh_config.lua) with Bezier points: each
@@ -121,8 +121,8 @@ local SWATCHES = { { 255, 255, 255 }, { 255, 80, 60 }, { 255, 200, 60 }, { 90, 2
 ---------------------------------------------------------------------
 -- What a curve is
 ---------------------------------------------------------------------
-function CV.IsCurve(e) return IsValid(e) and e:GetClass() == "speditor_effect" and e:GetFxSource() == "curve" end
-function CV.IsPoint(e) return IsValid(e) and e:GetClass() == "speditor_effect" and e:GetFxSource() == "curvept" end
+function CV.IsCurve(e) return IsValid(e) and e:GetClass() == "speditor_effect" and e.GetFxSource ~= nil and e:GetFxSource() == "curve" end
+function CV.IsPoint(e) return IsValid(e) and e:GetClass() == "speditor_effect" and e.GetFxSource ~= nil and e:GetFxSource() == "curvept" end
 
 function CV.CurveOf(pt)
 	local c = IsValid(pt) and pt:GetNW2Entity("SPeditor_Parent")

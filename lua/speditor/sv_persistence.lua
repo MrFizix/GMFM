@@ -335,14 +335,10 @@ S.Receive("SceneList", function(ply)
 	S.SendSceneList(ply)
 end)
 
-S.Receive("SceneSave", function(ply)
-	local name = SPeditor.SafeName(net.ReadString())
-	local meta = net.ReadString()
-	if name == "" then
-		S.Notice(ply, "#err_scene_name", 1)
-		return
-	end
-	if #meta > Cfg.MaxMetaLen then meta = "" end
+-- Build the scene data (a table like a scene file) for a player: the objects and the data of
+-- the components (SAeditor: keys, sounds, cuts, tracks, ...). Used by the scene file writer and
+-- by the save-game hook (sv_save.lua), so both save the same thing.
+function S.BuildSceneData(ply, meta)
 	local items, indexOf = {}, {}
 	local list = S.List(ply)
 	for i, ent in ipairs(list) do indexOf[ent] = i end
@@ -362,7 +358,7 @@ S.Receive("SceneSave", function(ply)
 		it.focusTo = IsValid(ent.SPeditor_FocusOn) and indexOf[ent.SPeditor_FocusOn] or nil
 		-- the skeleton the scene was made with (a0.9): an addon that replaces the model (character
 		-- packs, other ragdoll physics) gives it another number of bodies or bones, and the saved
-		-- pose then tears the ragdoll apart — the load says so
+		-- pose then tears the ragdoll apart — the load says which models are not the ones
 		if not S.IsAux(ent) and ent:GetBoneCount() > 1 then
 			it.boneN, it.physN = ent:GetBoneCount(), ent:GetPhysicsObjectCount()
 		end
@@ -373,43 +369,46 @@ S.Receive("SceneSave", function(ply)
 		end
 		items[i] = it
 	end
-	ensureDir(sceneDir(ply))
-	local auto = (name == AUTOSAVE)
-	if auto then rotateAutosaves(ply) end
 	-- the map is recorded so that loading on another map can warn:
 	-- object coordinates would end up in random places there
-	local data = { version = 2, name = name, map = game.GetMap(), meta = meta, items = items }
+	local data = { version = 2, name = "", map = game.GetMap(), meta = meta or "", items = items }
 	-- component data (COMP:SceneData): it refers to objects by their number in the items list
 	-- (the field is still called "mods": a0.6 and older read their SAeditor data from it)
 	data.mods = SPeditor.Components.SaveScene(ply, { ents = list, indexOf = indexOf })
+	return data
+end
+
+S.Receive("SceneSave", function(ply)
+	local name = SPeditor.SafeName(net.ReadString())
+	local meta = net.ReadString()
+	if name == "" then
+		S.Notice(ply, "#err_scene_name", 1)
+		return
+	end
+	if #meta > Cfg.MaxMetaLen then meta = "" end
+	local data = S.BuildSceneData(ply, meta)
+	data.name = name
+	ensureDir(sceneDir(ply))
+	local auto = (name == AUTOSAVE)
+	if auto then rotateAutosaves(ply) end
 	file.Write(scenePath(ply, name), util.TableToJSON(data))
 	if auto then
-		S.Notice(ply, "#scene_autosaved|" .. #items, 3)
+		S.Notice(ply, "#scene_autosaved|" .. #data.items, 3)
 	else
 		-- the folder is in the message: people kept asking where the scenes are on the disk
-		S.Notice(ply, "#scene_saved|" .. name .. "|" .. #items .. "|garrysmod/data/" .. scenePath(ply, name), 2)
+		S.Notice(ply, "#scene_saved|" .. name .. "|" .. #data.items .. "|garrysmod/data/" .. scenePath(ply, name), 2)
 	end
 	S.SendSceneList(ply)
 end)
 
--- Load a saved scene. (fork) merge = true: its objects are added to the current ones instead of
--- replacing them, and its animation joins the current one (SAeditor's merge, sv_saeditor.lua)
-local function loadScene(ply, name, merge)
-	local path = scenePath(ply, name)
-	local raw
-	if name ~= "" and file.Exists(path, "DATA") then
-		raw = file.Read(path, "DATA")
-	elseif name ~= "" and examplePath(name) then
-		raw = file.Read(examplePath(name), "GAME")
-	else
-		S.Notice(ply, "#err_scene_missing", 1)
-		return
-	end
-	local data = util.JSONToTable(raw or "")
+-- Spawn the objects of scene data (a scene file or the save-game snapshot) for the player and
+-- load the components (SAeditor keys, sounds, ...). merge = true adds them to the current scene.
+function S.LoadSceneData(ply, data, merge, opts)
 	if type(data) ~= "table" or type(data.items) ~= "table" then
 		S.Notice(ply, "#err_scene_damaged", 1)
-		return
+		return false
 	end
+	opts = istable(opts) and opts or {}
 	if not merge then S.CleanupPlayer(ply) end
 	local ok, bad = 0, 0
 	local spawned = {}
@@ -464,6 +463,7 @@ local function loadScene(ply, name, merge)
 	if merge then
 		-- the new objects, for the client's undo step and selection; ctx.mergeId — the animation's
 		-- record of what it had before the merge (sv_saeditor.lua)
+		local name = data.name or ""
 		local list = {}
 		for i = 1, #data.items do
 			local e = spawned[i]
@@ -487,10 +487,12 @@ local function loadScene(ply, name, merge)
 		net.Start(Net.SceneLoaded)
 		net.WriteString(type(data.meta) == "string" and data.meta or "")
 		net.Send(ply)
-		if bad > 0 then
-			S.Notice(ply, "#scene_loaded_skip|" .. ok .. "|" .. bad, 0)
-		else
-			S.Notice(ply, "#scene_loaded|" .. ok, 2)
+		if not opts.silent then
+			if bad > 0 then
+				S.Notice(ply, "#scene_loaded_skip|" .. ok .. "|" .. bad, 0)
+			else
+				S.Notice(ply, "#scene_loaded|" .. ok, 2)
+			end
 		end
 	end
 	if type(data.map) == "string" and data.map ~= "" and data.map ~= game.GetMap() then
@@ -500,13 +502,36 @@ local function loadScene(ply, name, merge)
 		local list = table.concat(changed, ", ", 1, math.min(#changed, 4)) .. (#changed > 4 and ", …" or "")
 		S.Notice(ply, "#scene_model_changed|" .. #changed .. "|" .. list, 1)
 	end
+	return true, ok, bad, spawned
+end
+
+-- Load a saved scene. merge = true: its objects are added to the current ones instead of
+-- replacing them, and its animation joins the current one (SAeditor's merge, sv_saeditor.lua)
+local function loadScene(ply, name, merge)
+	local path = scenePath(ply, name)
+	local raw
+	if name ~= "" and file.Exists(path, "DATA") then
+		raw = file.Read(path, "DATA")
+	elseif name ~= "" and examplePath(name) then
+		raw = file.Read(examplePath(name), "GAME")
+	else
+		S.Notice(ply, "#err_scene_missing", 1)
+		return
+	end
+	local data = util.JSONToTable(raw or "")
+	if type(data) ~= "table" or type(data.items) ~= "table" then
+		S.Notice(ply, "#err_scene_damaged", 1)
+		return
+	end
+	data.name = name      -- the name it was asked for by, whatever the file says
+	S.LoadSceneData(ply, data, merge)
 end
 
 S.Receive("SceneLoad", function(ply)
 	loadScene(ply, SPeditor.SafeName(net.ReadString()), false)
 end)
 
--- (fork) Scene page → "Add to current scene"
+-- Scene page → "Add to current scene"
 S.Receive("SceneMerge", function(ply)
 	loadScene(ply, SPeditor.SafeName(net.ReadString()), true)
 end)

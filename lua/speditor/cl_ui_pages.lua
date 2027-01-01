@@ -91,7 +91,7 @@ function UI.BuildScenePage(host)
 		Derma_Query(string.format(L("load_confirm"), name), "GM:FM",
 			L("load"), function() C.SceneLoad(name) end, L("cancel"), function() end)
 	end
-	-- (fork) the right click on a scene: load it, add it to the current one (cl_scenemerge.lua), delete it
+	-- the right click on a scene: load it, add it to the current one (cl_scenemerge.lua), delete it
 	scList.OnRowRightClick = function(_, _, line)
 		local name = line:GetColumnText(1)
 		local m = SPeditor.UI.Menu()
@@ -122,7 +122,7 @@ function UI.BuildScenePage(host)
 		Derma_Query(string.format(L("load_confirm"), name), "GM:FM",
 			L("load"), function() C.SceneLoad(name) end, L("cancel"), function() end)
 	end)
-	-- (fork) add the selected scene to the current one (cl_scenemerge.lua)
+	-- add the selected scene to the current one (cl_scenemerge.lua)
 	if C.AskSceneMerge then
 		rowButton(brow, L("merge_scene"), "icon16/folder_add.png", function()
 			if not selectedScene then SPeditor.Notify(L("select_scene_first"), 0) return end

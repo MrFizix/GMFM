@@ -72,6 +72,7 @@ local RENDER_RESET = {
 	"gmfm_dof", "gmfm_dof_aperture", "gmfm_dof_samples",
 	"gmfm_render_aa", "gmfm_render_aa_samples", "gmfm_softlight_samples",
 	"gmfm_ssao", "gmfm_ssao_mode", "gmfm_ssao_radius", "gmfm_ssao_strength", "gmfm_ssao_bias", "gmfm_ssao_passes",
+	"gmfm_render_safe_light",
 	"gmfm_render_format", "gmfm_render_quality", "gmfm_render_progressive",
 	"gmfm_poster_samples", "gmfm_poster_autosave", "gmfm_render_elements",
 	"gmfm_render_mblur", "gmfm_render_shutter", "gmfm_render_fps",
@@ -191,7 +192,7 @@ SPeditor.Hook("PostRender", "SPeditor.RenderPreview", function()
 		if own then dof = { aperture = own.aperture, samples = math.min(own.samples, PREVIEW_SAMPLES), focus = own.focus } end
 		return dof
 	end
-	if R.EngineFor(GetConVar("gmfm_render_fullbright"):GetBool()) then
+	if R.EngineFor(GetConVar("gmfm_render_fullbright"):GetBool()) and not (R.NeedsSafeRender and R.NeedsSafeRender()) then
 		-- "engine frame": the engine shoots the scene in the next game frame, here we take the finished one
 		R.FinishEngineFrame()
 		local E = R.Engine
@@ -270,10 +271,15 @@ SPeditor.Hook("PostRender", "SPeditor.RenderPreview", function()
 			pv.fastNext = now + fastStep
 		end
 
-		-- as in export: the gizmo and helper graphics are hidden for the render
+		-- as in export: the gizmo and helper graphics are hidden for the render; a heavy scene
+		-- uses safe render for the preview too
+		local safe = R.NeedsSafeRender and R.NeedsSafeRender() or false
+		if safe then opts.safe = true end
 		local prevHide, prevExp = C.hideUI, C.exporting
 		C.hideUI, C.exporting = true, true
+		if safe and R.SetSafeRender then R.SetSafeRender(true) end
 		local ok, rt = pcall(R.RenderBase, wide, pw, ph, opts)
+		if safe and R.SetSafeRender then R.SetSafeRender(false) end
 		C.hideUI, C.exporting = prevHide, prevExp
 		pv.base = ok and rt or nil
 		if not ok then ErrorNoHalt("[GM:FM] render preview: " .. tostring(rt) .. "\n") end
@@ -1244,8 +1250,22 @@ function UI.OpenRenderDialog(cam)
 		RunConsoleCommand("gmfm_ssao_passes", tostring(math.Round(v)))
 	end):SetTooltip(L("render_ssao_passes_tip"))
 
+	-- Safe render on heavy maps / models (cl_render.lua): Off / Auto / Always
+	if SPeditor.Render.SafeLightMode then
+		local rsafe = row(body, L("render_safe_light"))
+		rsafe:SetTooltip(L("render_safe_light_tip"))
+		local safeBox = vgui.Create("DComboBox", rsafe)
+		safeBox:Dock(FILL)
+		styleCombo(safeBox)
+		safeBox:SetSortItems(false)
+		local curSafe = SPeditor.Render.SafeLightMode()
+		for i = 0, 2 do safeBox:AddChoice(L("render_safe_" .. i), i, curSafe == i) end
+		safeBox.OnSelect = function(_, _, _, data) RunConsoleCommand("gmfm_render_safe_light", tostring(data)) end
+	end
+
 	-- Engine frame: shaders of addons and the Workshop (cl_render.lua, cl_shaders.lua)
 	local R = SPeditor.Render
+	local prog, updateProgressive
 	local engBox = vgui.Create("DCheckBoxLabel", body)
 	engBox:Dock(TOP)
 	engBox:DockMargin(8, 10, 8, 0)
@@ -1259,10 +1279,16 @@ function UI.OpenRenderDialog(cam)
 	end
 	-- the mode is also switched from the "Addon shaders" window
 	engBox.Think = function(s)
-		-- the progressive render is the editor's own passes; the engine frame is the one-shot
-		local prog = cvProgressive:GetBool()
-		if prog and R.EngineMode() then R.SetEngineMode(false) end
-		if s:IsEnabled() == prog then s:SetEnabled(not prog) end
+		-- the progressive render is the editor's own passes; the engine frame is the one-shot.
+		-- Engine frame can be chosen at any time: it turns the progressive render off itself
+		if not s:IsEnabled() then s:SetEnabled(true) end
+		if R.EngineMode() then
+			if cvProgressive:GetBool() then RunConsoleCommand("gmfm_render_progressive", "0") end
+			if IsValid(prog) and prog:GetChecked() then
+				prog:SetValue(0)
+				if updateProgressive then updateProgressive(false) end
+			end
+		end
 		if s:GetChecked() ~= R.EngineMode() and RealTime() > (s.SPHold or 0) then s:SetChecked(R.EngineMode()) end
 	end
 
@@ -1324,7 +1350,7 @@ function UI.OpenRenderDialog(cam)
 	-- button refines the still pass by pass, Stop keeps the passes done and Save writes the
 	-- picture at any pass. The size, aspect, camera and format are the ones above.
 	local progRows = {}
-	local prog = vgui.Create("DCheckBoxLabel", stillBottom)
+	prog = vgui.Create("DCheckBoxLabel", stillBottom)
 	prog:Dock(TOP)
 	prog:DockMargin(8, 10, 8, 0)
 	prog:SetText(L("poster_title"))
@@ -1358,11 +1384,10 @@ function UI.OpenRenderDialog(cam)
 	end)
 	progRows[#progRows + 1] = blur
 
-	local function updateProgressive(on)
+	updateProgressive = function(on)
 		if on == nil then on = cvProgressive:GetBool() end
 		for _, p in ipairs(progRows) do p:SetVisible(on) end
 		if on and SPeditor.Render.EngineMode() then SPeditor.Render.SetEngineMode(false) end
-		engBox:SetEnabled(not on)
 	end
 	prog.OnChange = function(_, v)
 		RunConsoleCommand("gmfm_render_progressive", v and "1" or "0")

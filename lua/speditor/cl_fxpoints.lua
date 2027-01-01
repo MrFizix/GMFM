@@ -1,5 +1,5 @@
 --[[
-(fork) The two points of an effect, taken by the mouse in the viewport.
+ The two points of an effect, taken by the mouse in the viewport.
 
 An effect with a Length has two points: 1 — where it is, 2 — its second point, where a tracer
 flies or a beam goes. GM:FM moved them only together (the gizmo), and the second one only with
@@ -75,7 +75,7 @@ local function state(ent)
 	local len = ent:GetFxLength()
 	return {
 		pos = pos, ang = ang, len = len,
-		-- (fork) the point of a curve moves with its handles (cl_curves.lua)
+		-- the point of a curve moves with its handles (cl_curves.lua)
 		whole = ent:GetFxSource() == "curvept",
 		p1 = not mounted(ent) and pos or nil,
 		p2 = len > 0 and pos + ang:Forward() * len or nil,

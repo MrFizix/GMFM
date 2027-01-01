@@ -1,5 +1,5 @@
 --[[
-(fork) A spy's invisibility: an object of the scene turns into a tinted ripple of the air and
+ A spy's invisibility: an object of the scene turns into a tinted ripple of the air and
 vanishes, or comes back out of it. It is an effect object of its own kind ("cloak", the
 speditor_effect entity, sh_config.lua): Effects window → "Spy invisibility", or the ASE controls
 of such an effect. What the effect keeps:
@@ -126,7 +126,7 @@ local cvSecs = CreateClientConVar("gmfm_cloak_secs", "1", true, false,
 ---------------------------------------------------------------------
 -- What an effect says
 ---------------------------------------------------------------------
-function CL.IsCloak(e) return IsValid(e) and e:GetClass() == "speditor_effect" and e:GetFxSource() == "cloak" end
+function CL.IsCloak(e) return IsValid(e) and e:GetClass() == "speditor_effect" and e.GetFxSource ~= nil and e:GetFxSource() == "cloak" end
 
 function CL.List()
 	local out = {}

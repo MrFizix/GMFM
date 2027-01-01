@@ -190,9 +190,10 @@ local function applyFlex(ent, a, b, u, whole)
 	local nf = ent:GetFlexNum()
 	local fa, fb = a.flex or {}, b.flex or {}
 	if whole then
+		local keep = SERVER and ent:GetClass() ~= "prop_ragdoll"
 		for id = 0, nf - 1 do
 			local w = SA.LerpNum(fa[id] or 0, fb[id] or 0, u)
-			if math.abs(SPeditor.FlexGet(ent, id) - w) > 1e-5 then SPeditor.FlexSet(ent, id, w) end
+			if keep or math.abs(SPeditor.FlexGet(ent, id) - w) > 1e-5 then SPeditor.FlexSet(ent, id, w) end
 		end
 		return
 	end
@@ -2167,20 +2168,20 @@ end
 -- Default): every key of a track inside the time selection is changed as much as the selection
 -- weighs at its frame, times the strength. The values of a key are walked through: numbers,
 -- vectors and turns; switches, materials and the like are left alone.
---   smooth  — half way towards the middle of the keys before and after it (removes bumps)
---   sharp   — away from that middle (makes the moves stronger)
---   jitter  — a random shake (place 1 unit, turn 1.5°, face 5 %; repeatable for the same key)
---   hold    — towards the first key of the selection (the pose stays)
---   default — bone offsets and faces towards zero (the model's own pose)
+-- smooth  — half way towards the middle of the keys before and after it (removes bumps)
+-- sharp   — away from that middle (makes the moves stronger)
+-- jitter  — a random shake (place 1 unit, turn 1.5°, face 5 %; repeatable for the same key)
+-- hold    — towards the first key of the selection (the pose stays)
+-- default — bone offsets and faces towards zero (the model's own pose)
 -- (round 6, the rest of SFM's list; SFM gives only the names, the behaviour is GM:FM's reading)
---   zero / half / one — face sliders to 0, 0.5, 1
---   in / out — towards the value entering / leaving the selection (at its outer edges)
---   ramp / spline / drop / release — from the value entering to the one leaving: straight,
---            smooth, speeding up, slowing down
---   round   — face sliders to off / on, places and turns to whole units / degrees
---   steady  — the smoothing four times over (removes a shake)
---   stagger — every next selected object plays the same motion 2 frames later
---   paste / playhead — towards the values of a copied frame / of the frame under the playhead
+-- zero / half / one — face sliders to 0, 0.5, 1
+-- in / out — towards the value entering / leaving the selection (at its outer edges)
+-- ramp / spline / drop / release — from the value entering to the one leaving: straight,
+-- smooth, speeding up, slowing down
+-- round   — face sliders to off / on, places and turns to whole units / degrees
+-- steady  — the smoothing four times over (removes a shake)
+-- stagger — every next selected object plays the same motion 2 frames later
+-- paste / playhead — towards the values of a copied frame / of the frame under the playhead
 ---------------------------------------------------------------------
 local PRESET_SKIP = { time = true, scale = true, col = true, radius = true, bri = true, fov = true, frames = true, cycle = true }
 local JITTER = { pos = 1, p = 1, ang = 1.5, a = 1.5, flex = 0.05 }   -- the shake of a field at full strength
@@ -2959,10 +2960,10 @@ COMP:NetReceive("Key", function(ply)
 
 	if action == OP.TIME or action == OP.SPEED then
 		-- Editing the time of the whole animation (a0.9: the endless timeline and the film strip):
-		--   TIME, arg > 0   arg frames inserted at `frame` — what is there and after moves later;
-		--   TIME, arg < 0   frames `frame` … frame - arg - 1 cut out — what is after moves earlier;
-		--   SPEED           frames `frame` … arg play at the speed in str (2 — twice as fast): the
-		--                   keys between them close up or spread out, what is after follows.
+		-- TIME, arg > 0   arg frames inserted at `frame` — what is there and after moves later;
+		-- TIME, arg < 0   frames `frame` … frame - arg - 1 cut out — what is after moves earlier;
+		-- SPEED           frames `frame` … arg play at the speed in str (2 — twice as fast): the
+		-- keys between them close up or spread out, what is after follows.
 		-- Keys of all tracks, sounds (by their start), camera cuts and recorded doors move alike.
 		local map, newFrames
 		if action == OP.TIME and arg > 0 then
@@ -3614,7 +3615,7 @@ COMP:NetReceive("Bake", function(ply)
 	if net.ReadBool() then weight, partStr = math.Clamp(net.ReadFloat(), 0, 1), net.ReadString() end
 	if not IsValid(ent) or S.IsAux(ent) then return end
 	local rag = S.IsRagdoll(ent)
-	if not rag and ent:GetBoneCount() < 2 then return end
+	if not rag and ent:GetBoneCount() < 1 then return end
 	local a = anim(ply)
 	local uid = ent.SPeditor_UID
 	local op = opBefore(ply, id, uid)
@@ -4311,7 +4312,7 @@ local function sceneLoad(ply, data, ctx)
 	-- The objects came back with the pose they were saved in; the keys now put them on their frame.
 	local cur = math.floor((tonumber(data and data.frame) or 0) + 0.5)
 	a.cur = math.Clamp(cur, 0, a.frames)
-	-- (fork) read aside, to be added to the current animation: sceneMerge puts it in
+	-- read aside, to be added to the current animation: sceneMerge puts it in
 	if ctx and ctx.aside then return end
 	SA.ApplyAll(ply, a.cur)
 	S.AttachFollow()
@@ -4320,15 +4321,15 @@ local function sceneLoad(ply, data, ctx)
 end
 
 ---------------------------------------------------------------------
--- (fork) A saved scene added to the current one (Scene page → "Add to current scene").
+-- A saved scene added to the current one (Scene page → "Add to current scene").
 -- Its objects are new (sv_persistence.lua); here their animation joins the current one:
---   * their keys, procedural motion and sounds are added; the frames of the added scene are
---     put in the current frame rate when the two differ, and the timeline grows to the longer one;
---   * bookmarks and tracks (groups of objects) are added; map movers the current scene does
---     not animate are added too;
---   * the film itself — the camera cuts and the FX clips of the timeline — stays the current
---     scene's; they come from the added scene only when the current one has none;
---   * the frame rate, the length (unless the added scene is longer), loop and the playhead stay.
+-- * their keys, procedural motion and sounds are added; the frames of the added scene are
+-- put in the current frame rate when the two differ, and the timeline grows to the longer one;
+-- * bookmarks and tracks (groups of objects) are added; map movers the current scene does
+-- not animate are added too;
+-- * the film itself — the camera cuts and the FX clips of the timeline — stays the current
+-- scene's; they come from the added scene only when the current one has none;
+-- * the frame rate, the length (unless the added scene is longer), loop and the playhead stay.
 -- What the film parts were before is kept (merges[ply][id]): the client's undo step for the
 -- merge removes the added objects and puts these back ("MergeStep").
 ---------------------------------------------------------------------
@@ -4449,7 +4450,7 @@ end
 
 COMP:SceneData(sceneSave, sceneLoad, sceneMerge)
 
--- (fork) undo (redo = false) / redo of a merge: the film parts as they were before / after it.
+-- undo (redo = false) / redo of a merge: the film parts as they were before / after it.
 -- The added objects themselves are removed / brought back by the client (ObjRemove / ObjRestore).
 COMP:NetReceive("MergeStep", function(ply)
 	local id, redo = net.ReadUInt(16), net.ReadBool()
@@ -4471,24 +4472,24 @@ COMP:Hook("SPeditor_PlayerCleanup", function(ply) merges[ply] = nil end, "merges
 ---------------------------------------------------------------------
 -- Procedural motion (a0.5): life on top of the keys, worked out from the time of the frame,
 -- so that the render gets exactly what playback shows.
---   breath — the chest of a character rises and falls (scale of the chest bone), rate — breaths a minute
---   blink  — the eyes close now and then (a flex named like "blink"), 0..1 = how often
---   head   — the head of a ragdoll turns a little by itself (its body), 0..1 = how much
---   sway   — a prop, light or effect drifts and turns slowly (a hanging lamp, a boat), units
---   freq   — how fast the head and the sway move, Hz
+-- breath — the chest of a character rises and falls (scale of the chest bone), rate — breaths a minute
+-- blink  — the eyes close now and then (a flex named like "blink"), 0..1 = how often
+-- head   — the head of a ragdoll turns a little by itself (its body), 0..1 = how much
+-- sway   — a prop, light or effect drifts and turns slowly (a hanging lamp, a boat), units
+-- freq   — how fast the head and the sway move, Hz
 -- It is on only during playback and the render; while editing it is taken off, so that a key
 -- never takes it in. Kept per object in a.proc[uid], saved with the scene.
 ---------------------------------------------------------------------
---   noise  — (b0.1, as the Noise modifier of Blender's curves) a random but repeatable shake on
---            top of the keys: npos units and nrot degrees for the whole object (a camera held
---            in the hand, a car on a bumpy road, a ragdoll as one body), nbones = { [bone name] =
---            degrees } for single bones (a trembling hand, a head that is never quite still);
---            nfreq — how fast it changes, Hz; nseed — another pattern of the same noise
---   spin   — (b0.2, as SFM's "Create rotator") the object turns round one of its own axes all the
---            time: a wheel, a fan, a propeller, a turntable; degrees a second (minus — the other
---            way), spinax — the axis: 1 pitch (across), 2 yaw (up), 3 roll (forward);
---            spinbone — (b0.2.6) the name of one bone: only that bone turns (a wheel, a screw, a
---            track link), round its own origin, on its own axes
+-- noise  — (b0.1, as the Noise modifier of Blender's curves) a random but repeatable shake on
+-- top of the keys: npos units and nrot degrees for the whole object (a camera held
+-- in the hand, a car on a bumpy road, a ragdoll as one body), nbones = { [bone name] =
+-- degrees } for single bones (a trembling hand, a head that is never quite still);
+-- nfreq — how fast it changes, Hz; nseed — another pattern of the same noise
+-- spin   — (b0.2, as SFM's "Create rotator") the object turns round one of its own axes all the
+-- time: a wheel, a fan, a propeller, a turntable; degrees a second (minus — the other
+-- way), spinax — the axis: 1 pitch (across), 2 yaw (up), 3 roll (forward);
+-- spinbone — (b0.2.6) the name of one bone: only that bone turns (a wheel, a screw, a
+-- track link), round its own origin, on its own axes
 local PROC_FIELDS = { breath = { 0, 1, 0 }, rate = { 4, 40, 14 }, blink = { 0, 1, 0 }, head = { 0, 1, 0 },
 	sway = { 0, 64, 0 }, freq = { 0.02, 4, 0.3 }, flicker = { 0, 1, 0 },
 	npos = { 0, 128, 0 }, nrot = { 0, 90, 0 }, nfreq = { 0.05, 8, 0.5 }, nseed = { 0, 999, 0 },
@@ -4801,9 +4802,9 @@ end)
 ---------------------------------------------------------------------
 -- Curve editor (a0.5). The client asks for the values of one part of an object over its keys
 -- and edits a value of a key; the easing between keys goes through OP.EASE ("bezier:…").
---   part -1 — the object itself: place, turn (+ FOV of a camera, brightness / radius / cone of a
---   light, moment / size of an effect, scale of a prop); part >= 0 — a bone: a physical bone
---   of a ragdoll is its place and turn relative to the ragdoll's root, any other bone — its offset.
+-- part -1 — the object itself: place, turn (+ FOV of a camera, brightness / radius / cone of a
+-- light, moment / size of an effect, scale of a prop); part >= 0 — a bone: a physical bone
+-- of a ragdoll is its place and turn relative to the ragdoll's root, any other bone — its offset.
 ---------------------------------------------------------------------
 local CH_XYZ = { "x", "y", "z", "pitch", "yaw", "roll" }
 -- (b0.2.6-misc.1) the attribute (SA.ATTRS) a channel of a camera, light or effect shows
@@ -5160,7 +5161,7 @@ local function rotFromTo(a, b)
 end
 
 -- opts = { start = first frame, fps = SMH frames a second (0 — frame numbers as they are),
---          world = keep the places of the save (false — move it to where the object stands) }
+-- world = keep the places of the save (false — move it to where the object stands) }
 local function smhImport(ply, id, src, entName, ent, opts)
 	local data = util.JSONToTable(file.Read(src.read, src.pathId) or "")
 	if not istable(data) or not istable(data.Entities) then return "#sa_smh_bad" end
@@ -5229,7 +5230,7 @@ local function smhImport(ply, id, src, entName, ent, opts)
 	-- The body turn is jointTurn * bodyAtImport (a world-space turn, left-multiplied).
 	local baseBody, baseBone, baseParent, baseChild = {}, {}, {}, {}
 	local bvhQ = 0
-	if rag then
+	if rag and bvhTake then
 		for i = 0, ent:GetPhysicsObjectCount() - 1 do
 			local p = ent:GetPhysicsObjectNum(i)
 			if IsValid(p) then baseBody[i] = { p = p:GetPos(), a = p:GetAngles() } end
@@ -5248,20 +5249,18 @@ local function smhImport(ply, id, src, entName, ent, opts)
 		-- turned bind bent the head and eyes: the shortest-arc turn between two bind
 		-- directions does not compose with the bind turn. So work in the canonical bind and
 		-- turn the finished pose back.
-		if rag and bvhTake then
-			local _, rb = S.GetTransform(ent)
-			if rb then bvhQ = math.NormalizeAngle(rb.y - 90) end
-			local rootP = baseBody[0] and baseBody[0].p
-			if math.abs(bvhQ) > 0.001 and rootP then
-				local inv = Matrix(); inv:SetAngles(Angle(0, -bvhQ, 0))
-				for _, set in pairs({ baseBody, baseBone }) do
-					for _, b in pairs(set) do
-						local d = b.p - rootP
-						d:Rotate(Angle(0, -bvhQ, 0))
-						b.p = rootP + d
-						local m = Matrix(); m:SetAngles(b.a)
-						b.a = (inv * m):GetAngles()
-					end
+		local _, rb = S.GetTransform(ent)
+		if rb then bvhQ = math.NormalizeAngle(rb.y - 90) end
+		local rootP = baseBody[0] and baseBody[0].p
+		if math.abs(bvhQ) > 0.001 and rootP then
+			local inv = Matrix(); inv:SetAngles(Angle(0, -bvhQ, 0))
+			for _, set in pairs({ baseBody, baseBone }) do
+				for _, b in pairs(set) do
+					local d = b.p - rootP
+					d:Rotate(Angle(0, -bvhQ, 0))
+					b.p = rootP + d
+					local m = Matrix(); m:SetAngles(b.a)
+					b.a = (inv * m):GetAngles()
 				end
 			end
 		end
@@ -5304,15 +5303,17 @@ local function smhImport(ply, id, src, entName, ent, opts)
 				shiftYaw = math.NormalizeAngle(yawBase - fa.y)
 				-- the root body, not the root bone, keeps the object's own place
 				local off = vector_origin
-				local c0 = baseChild[0]
-				if rag and baseBody[0] and baseBone[0] and c0 and mods.physbones then
-					local f = modAt(mods.physbones, p0)
-					local fc = f and istable(f[c0.i]) and vec(f[c0.i].Pos)
-					if fc then
-						local src = fc - fp
-						src:Rotate(Angle(0, shiftYaw, 0))
-						off = baseBody[0].p - baseBone[0].p
-						off:Rotate(rotFromTo(c0.bindDir, src))
+				if rag and bvhTake then
+					local c0 = baseChild[0]
+					if baseBody[0] and baseBone[0] and c0 and mods.physbones then
+						local f = modAt(mods.physbones, p0)
+						local fc = f and istable(f[c0.i]) and vec(f[c0.i].Pos)
+						if fc then
+							local src = fc - fp
+							src:Rotate(Angle(0, shiftYaw, 0))
+							off = baseBody[0].p - baseBone[0].p
+							off:Rotate(rotFromTo(c0.bindDir, src))
+						end
 					end
 				end
 				shiftPos = rp - (fp + off)
@@ -5347,7 +5348,23 @@ local function smhImport(ply, id, src, entName, ent, opts)
 		end
 		local pb = rag and get("physbones")
 		local pbp, pba = pb and istable(pb[0]) and vec(pb[0].Pos), pb and istable(pb[0]) and ang(pb[0].Ang)
-		if pbp and pba then
+		if pbp and pba and not bvhTake then
+			-- a normal SMH save holds the world places and turns of the physics bodies
+			-- themselves: put them as they are (only moved to the object when needed)
+			local rp, ra = place(pbp, pba)
+			st.pos, st.ang, st.phys = rp, ra, {}
+			for pi = 1, ent:GetPhysicsObjectCount() - 1 do
+				local d = pb[pi]
+				local wp, wa = istable(d) and vec(d.Pos), istable(d) and ang(d.Ang)
+				if wp and wa then
+					local np, na = place(wp, wa)
+					local lp, la = WorldToLocal(np, na, rp, ra)
+					st.phys[pi] = { p = lp, a = la }
+				else
+					st.phys[pi] = base.phys and base.phys[pi]
+				end
+			end
+		elseif pbp and pba then
 			-- the joint places of this frame, moved to the object
 			local desired = {}
 			for pi = 0, ent:GetPhysicsObjectCount() - 1 do
@@ -5642,9 +5659,9 @@ end)
 -- without physics, posed by bone offsets — a limb can then be pulled off the body (Stretch) and
 -- the whole model scaled; "physics on" goes back. The client works out the pose at the current
 -- frame and at every key (cl_saeditor_extra.lua) and bakes it onto the new object; here:
---   Phys action 1 (rag/model) — the counterpart is made with the same look, name and place;
---   Phys action 2 (old, new)  — what was attached to the old one goes to the new one, the
---                               sounds and looks-at follow, the old one is removed.
+-- Phys action 1 (rag/model) — the counterpart is made with the same look, name and place;
+-- Phys action 2 (old, new)  — what was attached to the old one goes to the new one, the
+-- sounds and looks-at follow, the old one is removed.
 ---------------------------------------------------------------------
 local function makeCounterpart(ply, ent)
 	local toRag = not S.IsRagdoll(ent)
@@ -5722,6 +5739,7 @@ local function makeCounterpart(ply, ent)
 	-- the draw-time uniform scale of a bone model is not in the look: keep it across
 	-- Physics off / on, or the character would jump to another size
 	new:SetNW2Float("SPeditor_ModelScale", ent:GetNW2Float("SPeditor_ModelScale", 1) or 1)
+	if ent.SPeditor_FlexHold then new.SPeditor_FlexHold = table.Copy(ent.SPeditor_FlexHold) end
 	for i = 0, math.min(ent:GetFlexNum(), new:GetFlexNum()) - 1 do new:SetFlexWeight(i, ent:GetFlexWeight(i)) end
 	S.Track(ply, new)
 	local name = ent.SPeditor_Name

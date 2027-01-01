@@ -1,5 +1,5 @@
 --[[
-(fork) A change of material: an object of the scene goes over from its own material to another
+ A change of material: an object of the scene goes over from its own material to another
 one (gold, chrome, glass, a force field…) — sweeping up from the feet, down from the head, along
 the arrow of the effect, or dissolving — with a glowing edge where the new material comes. It is an
 effect object of its own kind ("matfx", the speditor_effect entity, sh_config.lua): Effects window
@@ -129,7 +129,7 @@ local function secs() return math.Clamp(cvSecs:GetFloat(), 0.05, 10) end
 ---------------------------------------------------------------------
 -- What an effect says
 ---------------------------------------------------------------------
-function M.IsMatFx(e) return IsValid(e) and e:GetClass() == "speditor_effect" and e:GetFxSource() == "matfx" end
+function M.IsMatFx(e) return IsValid(e) and e:GetClass() == "speditor_effect" and e.GetFxSource ~= nil and e:GetFxSource() == "matfx" end
 
 function M.List()
 	local out = {}

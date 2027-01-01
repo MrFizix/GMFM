@@ -1,5 +1,5 @@
 --[[
-(fork) Add a saved scene to the current one: Scene page → "Add to current scene" (or the right
+ Add a saved scene to the current one: Scene page → "Add to current scene" (or the right
 click on a scene in the list). Loading replaces the scene; this keeps it and adds the objects of
 the other one, where they were saved, with their attachments and their animation (keys, sounds,
 bookmarks, tracks). The camera cuts and the FX clips of the timeline, the frame rate, the work

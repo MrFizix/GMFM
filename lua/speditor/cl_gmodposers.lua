@@ -1,5 +1,5 @@
 --[[
-GM:FM fork — Garry's Mod's own Poser tools in the Animation Set Editor.
+Garry's Mod's own Poser tools in the Animation Set Editor.
 
 Instead of the SFM-style sliders the control column shows the control panels of GMod's Poser tools,
 built the way the Sandbox tool gun builds them (gamemodes/sandbox/entities/weapons/gmod_tool/stools/
@@ -28,7 +28,7 @@ local UI = SPeditor.UI
 local COL = UI.PAL
 
 ---------------------------------------------------------------------
--- Texts of the fork (GMod's own phrases are used wherever the tool has one)
+-- Texts of the panels (GMod's own phrases are used wherever the tool has one)
 ---------------------------------------------------------------------
 local function addStrings(code, t)
 	SPeditor.Lang[code] = SPeditor.Lang[code] or {}
