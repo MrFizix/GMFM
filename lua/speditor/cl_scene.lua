@@ -562,11 +562,58 @@ local function wornBones(csm, n)
 	end
 end
 
+-- (fork) The eyes of a worn body (a merged ragdoll): its copy had no eye target, so they did not move
+-- whatever was set. The copy looks where the body's own eyes are aimed; not aimed — together with
+-- its wearer; nobody is aimed — straight ahead. Called before the things of a view are drawn, when the
+-- bones of the wearer are in place (cl_bone_manip.lua).
+local worn = {}         -- { [body] = true }
+
+-- the body whose bones and attachments are where e is seen
+function C.EyeBody(e)
+	return IsValid(e) and IsValid(e.SPWorn) and e.SPWorn or e
+end
+
+function C.WornEyes()
+	for e in pairs(worn) do
+		local csm = IsValid(e) and e.SPWorn
+		if not IsValid(csm) then
+			worn[e] = nil
+		else
+			-- the engine weakens the face of a client model by 5 % every time it is drawn: put back
+			for i, w in pairs(csm.SPFlexW or {}) do
+				if csm:GetFlexWeight(i) ~= w then csm:SetFlexWeight(i, w) end
+			end
+			local idx = csm:LookupAttachment("eyes")
+			local att = idx and idx > 0 and csm:GetAttachment(idx)
+			if att then
+				local at
+				local src, n = e, 0
+				while IsValid(src) and n < 8 do
+					local v = src:GetNW2Vector("SPeditor_EyeAt", vector_origin)
+					if not v:IsZero() then
+						-- of a ragdoll it is given from its eyes, of another model in the world
+						at = src:GetClass() == "prop_ragdoll" and LocalToWorld(v, angle_zero, att.Pos, att.Ang) or v
+						break
+					end
+					src, n = C.AttachParent(src), n + 1
+				end
+				csm:SetEyeTarget(at or att.Pos + att.Ang:Forward() * 1000)
+			end
+		end
+	end
+end
+
 local function applyWorn(e)
 	local parent = e:GetNW2Bool("SPeditor_Merge", false) and C.AttachParent(e) or nil
 	if not parent then
 		if e.SPWorn ~= nil then dropWorn(e) end
 		return
+	end
+	-- (fork) worn on what is itself worn: merged into the copy, the only one that bends
+	local owner = parent
+	if C.IsWorn(parent) then
+		if not IsValid(parent.SPWorn) then return end      -- made a moment later
+		parent = parent.SPWorn
 	end
 	local csm = e.SPWorn
 	if not IsValid(csm) or csm:GetModel() ~= e:GetModel() or csm:GetParent() ~= parent then
@@ -580,6 +627,7 @@ local function applyWorn(e)
 		csm.SPWornOf = e
 		csm:AddCallback("BuildBonePositions", wornBones)
 		e.SPWorn = csm
+		worn[e] = true
 		-- the object itself is never drawn, so the engine never reads its skeleton: its bone
 		-- names stayed "__INVALIDBONE__" and the bone list of a worn object was empty
 		e:SetupBones()
@@ -637,11 +685,16 @@ local function applyWorn(e)
 		local own = e:GetFlexNum() == nf
 		for i = 0, nf - 1 do
 			local w = own and SPeditor.FlexGet(e, i) or 0
-			if map[i] and math.abs(w) < 0.001 then w = SPeditor.FlexGet(parent, map[i]) end
+			if map[i] and math.abs(w) < 0.001 then w = parent.SPFlexV and parent.SPFlexV[map[i]] or SPeditor.FlexGet(parent, map[i]) end
 			if math.abs(SPeditor.FlexGet(csm, i) - w) > 1e-5 then SPeditor.FlexSet(csm, i, w) end
+			csm.SPFlexV, csm.SPFlexW = csm.SPFlexV or {}, csm.SPFlexW or {}
+			if csm.SPFlexV[i] ~= w then
+				SPeditor.FlexSet(csm, i, w)
+				csm.SPFlexV[i], csm.SPFlexW[i] = w, csm:GetFlexWeight(i)      -- the slider, the weight
+			end
 		end
 		local sc = own and e:GetNW2Float("SPeditor_FlexScale", 1) or 1
-		if sc == 1 and next(map) then sc = parent:GetNW2Float("SPeditor_FlexScale", 1) end
+		if sc == 1 and next(map) then sc = owner:GetNW2Float("SPeditor_FlexScale", 1) end
 		if csm:GetFlexScale() ~= sc then csm:SetFlexScale(sc) end
 	end
 	-- TF2 paint and crit glow (Hat Painter & Crit Glow Tools): their material proxies read
@@ -1044,6 +1097,8 @@ SPeditor.Hook("Think", "SPeditor.SelectionWatch", function()
 end)
 
 function C.SpawnModel(model)
+	-- (fork) the model browser is adding to a composite model (cl_composite.lua)
+	if C.modelTaker and C.modelTaker(model) then return end
 	local pos, ang = C.GetView()
 	local spawnPos = pos + ang:Forward() * SPeditor.Config.SpawnDistance
 	-- (fork) the place and the turn the user has chosen for new objects (cl_place.lua); a skin picked in

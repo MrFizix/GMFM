@@ -348,6 +348,7 @@ SPeditor.Hook("PreDrawOpaqueRenderables", "SPeditor.Stretch", function()
 			applyStretch(ent)
 		end
 	end
+	if C.WornEyes then C.WornEyes() end
 end)
 
 -- the gizmo, the skeleton and the bone picking read the bones where they are drawn

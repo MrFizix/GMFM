@@ -72,6 +72,20 @@ function Rig.SetCustom(model, endName, midName, rootName)
 	Rig.cache = {}
 end
 
+-- (fork) the whole rig of a model at once: limbs = { [end] = { mid, root } }, extra = { pelvis, fk = { names } };
+-- nil — back to what the names of the bones say
+-- plus: { names } — rings besides all others, the bones added to the model (kept when not given)
+function Rig.SetMade(model, limbs, extra, plus)
+	model = string.lower(model or "")
+	local t = { ["+"] = plus or Rig.Custom(model)["+"] }
+	for e, c in pairs(limbs or {}) do t[e] = { mid = c.mid, root = c.root } end
+	t["*"] = extra
+	custom[model] = t
+	file.CreateDir(DIR)
+	if next(t) then file.Write(chainFile(model), util.TableToJSON(t, true)) else file.Delete(chainFile(model)) end
+	Rig.cache = {}
+end
+
 -- the nearest ancestor of a bone that is a physics bone (phys) or any bone
 local function upFrom(ent, bone, phys)
 	local b, guard = ent:GetBoneParent(bone), 0
@@ -128,8 +142,14 @@ function Rig.Controls(ent)
 	if list then return list end
 	list = {}
 	local used = {}
+	-- (fork) a rig made for the model (cl_rigmaker.lua): only its limbs, its pelvis and its rings
+	local own = Rig.Custom(ent:GetModel())
+	local made = istable(own["*"]) and own["*"] or nil
 	for b = 0, ent:GetBoneCount() - 1 do
-		local root, mid = Rig.ChainFor(ent, b, phys)
+		local root, mid
+		if not made or own[ent:GetBoneName(b) or ""] then root, mid = Rig.ChainFor(ent, b, phys) end
+		-- a limb of added bones: a ragdoll has no bodies for them
+		if not root and phys and own["+"] and own[ent:GetBoneName(b) or ""] and not C.PhysIndexOfBone(ent, b) then root, mid = Rig.ChainFor(ent, b, false) end
 		if root then
 			local side = sideOf(ent:GetBoneName(b) or "")
 			list[#list + 1] = { bone = b, kind = "end", side = side, root = root, mid = mid }
@@ -138,7 +158,7 @@ function Rig.Controls(ent)
 		end
 	end
 	-- the pelvis: the first physics body of a ragdoll, else a bone called so (or the first one)
-	local pelvis = phys and ent:TranslatePhysBoneToBone(0) or nil
+	local pelvis = made and made.pelvis and ent:LookupBone(made.pelvis) or phys and ent:TranslatePhysBoneToBone(0) or nil
 	if not pelvis or pelvis < 0 then
 		pelvis = ent:LookupBone("ValveBiped.Bip01_Pelvis")
 		for b = 0, ent:GetBoneCount() - 1 do
@@ -150,7 +170,21 @@ function Rig.Controls(ent)
 		list[#list + 1] = { bone = pelvis, kind = "root", side = "C" }
 		used[pelvis] = true
 	end
-	for b = 0, ent:GetBoneCount() - 1 do
+	for _, name in ipairs(made and made.fk or {}) do
+		local b = ent:LookupBone(name)
+		if b and not used[b] and (not phys or C.PhysIndexOfBone(ent, b)) then
+			list[#list + 1] = { bone = b, kind = "fk", side = sideOf(name) }
+			used[b] = true
+		end
+	end
+	for _, name in ipairs(istable(own["+"]) and own["+"] or {}) do
+		local b = ent:LookupBone(name)
+		if b and not used[b] then
+			list[#list + 1] = { bone = b, kind = "fk", side = sideOf(name) }
+			used[b] = true
+		end
+	end
+	for b = 0, made and -1 or ent:GetBoneCount() - 1 do
 		local n = string.lower(ent:GetBoneName(b) or "")
 		if not used[b] and (not phys or C.PhysIndexOfBone(ent, b)) then
 			for _, w in ipairs(FK) do

@@ -403,6 +403,22 @@ function SA.SetConfig(fps, frames, loop, bounce)
 	net.SendToServer()
 end
 
+-- (fork) The length of the animation in frames as one undo step; keys past the new end stay
+function SA.SetLength(n)
+	n = math.Clamp(math.floor((n or SA.frames) + 0.5), 1, SA.MAX_FRAMES)
+	local was = SA.frames
+	if n == was then return end
+	SA.SetConfig(nil, n)
+	C.PushHistory("sa length", function() SA.SetConfig(nil, was) end, function() SA.SetConfig(nil, n) end)
+end
+
+-- (fork) The animation begins at frame n: what is before is cut off, or (n < 0) empty frames are put
+-- in front. One undo step.
+function SA.SetStart(n)
+	n = math.Clamp(math.floor((n or 0) + 0.5), SA.frames - SA.MAX_FRAMES, SA.frames - 1)
+	if n > 0 then SA.CutTime(0, n) elseif n < 0 then SA.InsertTime(0, -n) end
+end
+
 -- SFM's play modes: "once", "loop", "bounce" (to the end and back)
 function SA.PlayMode()
 	if SA.bounce then return "bounce" end

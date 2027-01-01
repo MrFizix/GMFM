@@ -222,7 +222,8 @@ local function applyEye(ent, a, b, u)
 end
 
 -- noFace: the object has a face track, which drives the face instead
-local function applyProp(ent, a, b, u, noFace)
+-- driven: the bones some key of the track moves (fork)
+local function applyProp(ent, a, b, u, noFace, driven)
 	local pos, ang = lerpV(a.pos, b.pos, u), slerp(a.ang, b.ang, u)
 	if S.IsRagdoll(ent) then
 		-- an attached object is led by its parent (S.Attach), only the pose is animated
@@ -260,6 +261,14 @@ local function applyProp(ent, a, b, u, noFace)
 	for id, ka in pairs(a.bones) do bone(id, ka, b.bones[id] or ZERO_BONE) end
 	for id, kb in pairs(b.bones) do
 		if not a.bones[id] then bone(id, ZERO_BONE, kb) end
+	end
+	-- (fork) a bone without an offset in both keys but moved by another key of the track goes back to
+	-- zero: exactly on such a key it used to stay as the frame before had left it
+	for id in pairs(driven or {}) do
+		if not a.bones[id] and not b.bones[id] and id < n and (ent:GetManipulateBoneAngles(id) ~= angle_zero
+			or ent:GetManipulateBonePosition(id) ~= vector_origin or ent:GetManipulateBoneScale(id) ~= ONE) then
+			bone(id, ZERO_BONE, ZERO_BONE)
+		end
 	end
 
 	-- skin and bodygroups cannot be blended: the value of the key before holds until the next key
@@ -417,7 +426,7 @@ local function applyEffect(ent, a, b, u)
 	ent:SetFxLength(lerpN(a.length or 0, b.length or 0, u))
 end
 
-local function applyState(ent, a, b, u, noFace)
+local function applyState(ent, a, b, u, noFace, driven)
 	if a.kind ~= b.kind then b = a end
 	if a.kind == "face" then
 		if not S.IsAux(ent) then
@@ -431,7 +440,7 @@ local function applyState(ent, a, b, u, noFace)
 	elseif a.kind == "effect" then
 		if S.IsEffect(ent) then applyEffect(ent, a, b, u) end
 	elseif not S.IsAux(ent) then
-		applyProp(ent, a, b, u, noFace)
+		applyProp(ent, a, b, u, noFace, driven)
 	end
 end
 
@@ -455,11 +464,12 @@ local function cacheOf(tr)
 	memoPass = memoPass + 1
 	local c = tr.cache
 	if c and c.order == tr.order and c.n == #tr.order and c.stamp == tr.stamp then return c end
-	c = { order = tr.order, n = #tr.order, stamp = tr.stamp, full = {}, parts = {} }
+	c = { order = tr.order, n = #tr.order, stamp = tr.stamp, full = {}, parts = {}, bones = {} }
 	local special = {}
 	for _, f in ipairs(tr.order) do
 		local k = tr.keys[f]
 		local st = k.st
+		for id in pairs(st.bones or {}) do c.bones[id] = true end
 		if st.only then
 			for p in pairs(st.only) do special[p] = true end
 		else
@@ -1203,7 +1213,7 @@ local function applyTrack(ent, tr, frame, noFace)
 		local t = P.on and SysTime()
 		local st = resolveProp(ent, tr, frame)
 		local t2 = t and SysTime()
-		if st then applyProp(ent, st, st, 0, noFace) end
+		if st then applyProp(ent, st, st, 0, noFace, cacheOf(tr).bones) end
 		if t then
 			P.Add("sv per-part track: pose from the keys", t2 - t)
 			P.Add("sv per-part track: set bodies and bones", SysTime() - t2)
@@ -1212,7 +1222,7 @@ local function applyTrack(ent, tr, frame, noFace)
 	end
 	local a, b, u = segment(tr, frame)
 	if not a then return end
-	applyState(ent, a, b, u, noFace)
+	applyState(ent, a, b, u, noFace, cacheOf(tr).bones)
 	if a.kind == "camera" then camSmooth() end
 end
 

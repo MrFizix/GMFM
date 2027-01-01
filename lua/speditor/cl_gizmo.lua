@@ -352,8 +352,11 @@ end
 -- model) is posed by bone offsets. A hand / foot pulls its two parent bones; their new turns
 -- become manip angles (the bone's own turn on top of the animation pose: local = rest * manip).
 local function manipIKChain(tgt)
-	if not (C.gizmo.ik or C.RigOn()) or C.gizmo.stretch or tgt.kind ~= "manip" or C.IsRagdoll(tgt.ent) then return nil end
-	return SPeditor.Rig.ChainFor(tgt.ent, tgt.bone, false)
+	if not (C.gizmo.ik or C.RigOn()) or C.gizmo.stretch or tgt.kind ~= "manip" then return nil end
+	local root, mid = SPeditor.Rig.ChainFor(tgt.ent, tgt.bone, false)
+	-- (fork) of a ragdoll: only bones without bodies, such as the ones added to the model
+	if root and C.IsRagdoll(tgt.ent) and (C.PhysIndexOfBone(tgt.ent, root) or C.PhysIndexOfBone(tgt.ent, mid)) then return nil end
+	return root, mid
 end
 
 local function buildManipIKItems(tgt, root, mid)

@@ -112,6 +112,7 @@ local function eyeVector(ent, yaw, pitch, dist)
 	local dir = Angle(pitch, yaw, 0):Forward() * dist
 	if ent:GetClass() == "prop_ragdoll" then return dir end
 
+	ent = C.EyeBody(ent)      -- (fork) a worn body is seen as its copy
 	local idx = ent:LookupAttachment("eyes")
 	if not idx or idx <= 0 then return nil end
 	local att = ent:GetAttachment(idx)
@@ -135,6 +136,7 @@ end
 -- The eye state that aims the eyes at a point of the world (b0.1: "look at the camera"),
 -- or nil when the model has no "eyes" attachment
 function C.EyeStateTowards(ent, point)
+	ent = C.EyeBody(ent)
 	local idx = IsValid(ent) and ent:LookupAttachment("eyes")
 	local att = idx and idx > 0 and ent:GetAttachment(idx)
 	if not att then return nil end

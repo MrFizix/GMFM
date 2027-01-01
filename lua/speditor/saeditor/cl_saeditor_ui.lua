@@ -437,9 +437,12 @@ local function buildTimeline(page)
 
 	label(L("sa_frame"))
 	entry(46, function() return round(SA.frame) end, function(v) SA.Seek(round(v)) end)
-	local total = label("", 86)
+	label("/")
+	-- (fork) the length in frames can be typed
+	entry(46, function() return SA.frames end, function(v) SA.SetLength(v) end):SetTooltip(L("sa_len_tip"))
+	local total = label("", 52)
 	total.Think = function(s)
-		local text = string.format("/ %d   %.2f s", SA.frames, SA.frame / SA.fps)
+		local text = string.format("%.2f s", SA.frame / SA.fps)
 		if s.SPText ~= text then
 			s.SPText = text
 			s:SetText(text)
@@ -464,7 +467,7 @@ local function buildTimeline(page)
 	addItem(fps, { w = UI.S(52), mt = 4, mb = 4, ml = 2, mr = 2 })
 	label(L("sa_length"))
 	entry(46, function() return math.Round(SA.frames / SA.fps, 2) end, function(v)
-		SA.SetConfig(nil, math.max(round(math.Clamp(v, 0.1, 3600) * SA.fps), 1))
+		SA.SetLength(math.max(round(math.Clamp(v, 0.1, 3600) * SA.fps), 1))
 	end)
 	sep()
 
@@ -996,10 +999,60 @@ local function buildTimeline(page)
 		if at <= v0 then v0 = v0 + n end
 		if not vlen then vlen = SA.frames - n end
 	end, "timeline_view")
+	-- (fork) The start and the end of the animation are dragged with the mouse: a tab on the outer side
+	-- of each on the frame numbers, and the line itself in the empty space under the rows. The view keeps
+	-- its scale during a drag; held at the edge of the timeline, it goes on by itself. Nothing is
+	-- changed until the button is let go. A double or a right click — type the number.
+	local rowAt
+	local function hbarH() return math.max(UI.S(7), 6) end
+	local function endAt(mx, my, w, h)
+		if SA.rendering or mx < NAME_W or my >= h - hbarH() - 2 then return nil end
+		local xa, xb = frameX(0, w), frameX(SA.frames, w)
+		if my < RULER_H then
+			if mx > xb + 1 and mx <= xb + PAD then return "b" end
+			if mx < xa - 1 and mx >= xa - PAD then return "a" end
+		elseif not rowAt(my) then
+			if math.abs(mx - xb) <= 5 then return "b" end
+			if math.abs(mx - xa) <= 5 then return "a" end
+		end
+	end
+	local function askEnd(side)
+		local a = side == "a"
+		Derma_StringRequest(L(a and "sa_start_title" or "sa_len_title"), L(a and "sa_start_ask" or "sa_len_ask"), a and "0" or tostring(SA.frames), function(text)
+			local v = tonumber(text)
+			if not v then return end
+			if a then SA.SetStart(v) else SA.SetLength(v) end
+		end)
+	end
+	local function dragEnd(s)
+		local d, w = drag, s:GetWide()
+		local mx = s:CursorPos()
+		local out = mx > w - PAD and 1 or (mx < NAME_W + PAD / 2 and -1 or 0)
+		if math.abs(mx - d.mx) >= 3 then d.moved = true end
+		-- outwards only: the end past the right edge, the start past the left one
+		if d.moved and out == (d.side == "b" and 1 or -1) and (mx - d.mx) * out > 0 then d.extra = d.extra + out * d.len * 0.5 * math.min(FrameTime(), 0.1) end
+		local f = round(d.from + (d.moved and (mx - d.mx) * d.len / span(w) + d.extra or 0))
+		if d.side == "b" then
+			d.to = math.Clamp(f, 1, SA.MAX_FRAMES)
+			v0, vlen = d.v0, math.max(d.len, d.to - d.v0)
+		else
+			d.to = math.Clamp(f, SA.frames - SA.MAX_FRAMES, SA.frames - 1)
+			v0 = math.min(d.v0, d.to)
+			vlen = d.v0 + d.len - v0
+		end
+	end
+	local function dropEnd(d)
+		if d.to ~= d.from then
+			if d.side == "b" then SA.SetLength(d.to) else SA.SetStart(d.to) end
+		end
+		-- the whole animation was in view: it is again; else the view stays on the same moments
+		if d.whole then v0, vlen = 0, nil
+		elseif d.side == "a" then v0, vlen = d.v0 - d.to, d.len
+		else v0, vlen = d.v0, d.len end
+	end
 	-- The scroll bar of the time (b0.2.5): a strip along the bottom of the timeline, its thumb the
 	-- part of the time in view — dragged, it scrolls (before, only Shift + wheel and the middle
 	-- button did, and nobody found them); a click beside the thumb pages there.
-	local function hbarH() return math.max(UI.S(7), 6) end
 	local function hbarRange()
 		local len = viewLen()
 		local a, b = math.min(0, v0), math.max(SA.frames, v0 + len)
@@ -1044,7 +1097,7 @@ local function buildTimeline(page)
 		return ax, ax + is + 3
 	end
 	-- (b0.2.6) rows have heights of their own (the film strip of the Clip Editor is taller)
-	local function rowAt(my)
+	function rowAt(my)
 		if my < RULER_H then return nil end
 		local y = RULER_H
 		for i = scroll + 1, #rows do
@@ -1165,9 +1218,10 @@ local function buildTimeline(page)
 		surface.SetDrawColor(COL.LIST_BG or COL.BG)
 		surface.DrawRect(0, 0, w, h)
 
+		if drag and drag.kind == "ends" then dragEnd(s) end
 		clampView()
 		-- the view follows the playhead while the animation plays
-		if (SA.playing or SA.rendering) and (SA.frame < v0 or SA.frame > v0 + viewLen()) then
+		if (SA.playing or SA.rendering) and not (drag and drag.kind == "ends") and (SA.frame < v0 or SA.frame > v0 + viewLen()) then
 			v0 = SA.frame
 			clampView()
 		end
@@ -1188,7 +1242,9 @@ local function buildTimeline(page)
 		local vEnd = v0 + viewLen() + tick
 		clip(true)
 		-- outside the animation: before frame 0 and past its end, a darker band
-		local xa, xb = frameX(0, w), frameX(SA.frames, w)
+		local ends = drag and drag.kind == "ends" and drag
+		local xa = frameX(ends and ends.side == "a" and ends.to or 0, w)
+		local xb = frameX(ends and ends.side == "b" and ends.to or SA.frames, w)
 		surface.SetDrawColor(0, 0, 0, 70)
 		if xa > NAME_W then surface.DrawRect(NAME_W, 0, xa - NAME_W, h) end
 		if xb < w then surface.DrawRect(xb, 0, w - xb, h) end
@@ -1619,6 +1675,41 @@ local function buildTimeline(page)
 						draw.SimpleText(mk.name, "SPeditor.Small", x + 7, RULER_H - 7, COL.BLUE, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 					end
 				end
+			end
+			clip(false)
+		end
+
+		-- (fork) the tabs the start and the end are dragged by; during a drag its line and the numbers
+		do
+			local d = drag and drag.kind == "ends" and drag
+			local hot = d and d.side
+			if not drag and s:IsHovered() then
+				local mx, my = s:CursorPos()
+				hot = endAt(mx, my, w, h)
+			end
+			clip(true)
+			for _, side in ipairs({ "a", "b" }) do
+				local a = side == "a"
+				local x = math.floor(frameX(d and d.side == side and d.to or (a and 0 or SA.frames), w))
+				local c = hot == side and COL.ORANGE or COL.DIM
+				surface.SetDrawColor(c)
+				if hot == side then surface.DrawRect(x, 0, 1, h) end
+				surface.DrawRect(a and x - 8 or x + 1, 2, 8, RULER_H - 4)
+				surface.SetDrawColor(COL.HEADER)
+				surface.DrawRect(a and x - 6 or x + 3, 5, 1, RULER_H - 10)
+				surface.DrawRect(a and x - 3 or x + 6, 5, 1, RULER_H - 10)
+			end
+			if d then
+				local n = d.side == "b" and d.to or SA.frames - d.to
+				local text = string.format("%d  (%+d)   %.2f %s", n, n - SA.frames, n / SA.fps, L("sa_snd_sec"))
+				local x = frameX(d.to, w)
+				local left = x > NAME_W + (w - NAME_W) / 2
+				surface.SetFont("SPeditor.Bold")
+				local tw = surface.GetTextSize(text) + 12
+				surface.SetDrawColor(COL.HEADER)
+				surface.DrawRect(left and x - 2 - tw or x + 2, RULER_H, tw, ROW_H)
+				draw.SimpleTextOutlined(text, "SPeditor.Bold", x + (left and -8 or 8), RULER_H + ROW_H / 2, COL.ORANGE,
+					left and TEXT_ALIGN_RIGHT or TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 1, color_black)
 			end
 			clip(false)
 		end
@@ -2105,6 +2196,14 @@ local function buildTimeline(page)
 			s:MouseCapture(true)
 			return
 		end
+		local side = (code == MOUSE_LEFT or code == MOUSE_RIGHT) and endAt(mx, my, w, s:GetTall())
+		if side then
+			if code == MOUSE_RIGHT then askEnd(side) return end
+			local from = side == "b" and SA.frames or 0
+			drag = { kind = "ends", side = side, mx = mx, from = from, to = from, v0 = v0, len = viewLen(), whole = not vlen and v0 == 0, extra = 0 }
+			s:MouseCapture(true)
+			return
+		end
 		if my < RULER_H and mx >= NAME_W and not SA.rendering then
 			local mk = markAt(mx, w)
 			if code == MOUSE_RIGHT then
@@ -2341,9 +2440,11 @@ local function buildTimeline(page)
 				edge = c and soundEdge(c, mx, s:GetWide())
 			end
 			if not edge and my < RULER_H and mx >= NAME_W then edge = tselEdges(mx, s:GetWide()) end
+			edge = edge or endAt(mx, my, s:GetWide(), s:GetTall())
 			s:SetCursor(edge and "sizewe" or "arrow")
 			return
 		end
+		if drag.kind == "ends" then return end      -- followed in Paint, also with the mouse held still
 		local f = round(frameAt(mx, s:GetWide()))
 		if drag.kind == "pan" then
 			v0 = drag.v0 - (mx - drag.mx) / span(s:GetWide()) * viewLen()
@@ -2415,7 +2516,16 @@ local function buildTimeline(page)
 		if code ~= MOUSE_LEFT or not drag then return end
 		s:MouseCapture(false)
 		local d = drag
+		if d.kind == "ends" then dragEnd(s) end
 		drag = nil
+		if d.kind == "ends" then
+			dropEnd(d)
+			if d.moved then return end
+			local again = s.SPEndClick and s.SPEndClick[1] == d.side and RealTime() - s.SPEndClick[2] < 0.4
+			s.SPEndClick = not again and { d.side, RealTime() } or nil
+			if again then askEnd(d.side) end
+			return
+		end
 		if d.kind == "tselnew" or d.kind == "tsel" then
 			-- a Shift+click without a drag takes the selection away
 			local ts = SA.timeSel

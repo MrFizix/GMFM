@@ -98,6 +98,17 @@ end
 -- times): an attached light trailed 20 units behind a parent moving at 200 u/s (measured in
 -- game). Attached, it is put where the parent is drawn, at its offset from the parent as the
 -- server last sent both.
+-- (fork) a worn parent is seen as its copy merged into the wearer (cl_scene.lua, applyWorn): what is
+-- held at a bone of it is held at the bone of the copy
+local function drawnBones(par)
+	local body = IsValid(par.SPWorn) and par.SPWorn or par
+	if par.SPeditor_BonesAt ~= FrameNumber() then
+		par.SPeditor_BonesAt = FrameNumber()
+		body:SetupBones()
+	end
+	return body
+end
+
 function SPeditor.LivePos(ent)
 	if CLIENT then
 		local par = ent:GetNW2Entity("SPeditor_Parent")
@@ -107,11 +118,7 @@ function SPeditor.LivePos(ent)
 			-- for a bone of any model with a skeleton, and for a finger / hair of a ragdoll
 			local bone = ent:GetNW2Int("SPeditor_ParentBone", -1)
 			if bone >= 0 and ent:GetNW2Bool("SPeditor_AttRel", false) then
-				if par.SPeditor_BonesAt ~= FrameNumber() then
-					par.SPeditor_BonesAt = FrameNumber()
-					par:SetupBones()
-				end
-				local m = par:GetBoneMatrix(bone)
+				local m = drawnBones(par):GetBoneMatrix(bone)
 				if m then return LocalToWorld(ent:GetNW2Vector("SPeditor_AttP"), ent:GetNW2Angle("SPeditor_AttA"), m:GetTranslation(), m:GetAngles()) end
 			end
 			-- a ragdoll is drawn at the places its bodies were sent with
@@ -133,11 +140,7 @@ function SPeditor.LiveToNet(ent, pos, ang)
 	local par = ent:GetNW2Entity("SPeditor_Parent")
 	local bone = ent:GetNW2Int("SPeditor_ParentBone", -1)
 	if not IsValid(par) or bone < 0 or not ent:GetNW2Bool("SPeditor_AttRel", false) then return pos, ang end
-	if par.SPeditor_BonesAt ~= FrameNumber() then
-		par.SPeditor_BonesAt = FrameNumber()
-		par:SetupBones()
-	end
-	local m = par:GetBoneMatrix(bone)
+	local m = drawnBones(par):GetBoneMatrix(bone)
 	if not m then return pos, ang end
 	-- the server's frame of the bone: where the object is there, less its offset
 	local ip, ia = WorldToLocal(vector_origin, angle_zero, ent:GetNW2Vector("SPeditor_AttP"), ent:GetNW2Angle("SPeditor_AttA"))

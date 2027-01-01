@@ -1470,6 +1470,8 @@ function UI.BuildASE(body)
 			end):SetIcon("icon16/application_cascade.png")
 			-- (fork) several bodies made one (cl_merge.lua)
 			if SPeditor.Merge then SPeditor.Merge.AddMenu(um, ent, was) end
+			if SPeditor.Composite then SPeditor.Composite.AddMenu(um, ent) end
+			if SPeditor.RigMaker then SPeditor.RigMaker.AddMenu(um, ent) end
 			-- physics off / on (a0.9, cl_saeditor_extra.lua): limbs can be pulled apart, the whole model scaled
 			local comp = SPeditor.Component("saeditor")
 			local SA = comp and comp.SA

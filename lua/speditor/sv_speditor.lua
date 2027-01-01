@@ -540,6 +540,28 @@ end
 local function attachFrame(a)
 	local parent = a.parent
 	if not IsValid(parent) then return nil end
+	-- (fork) a worn body only stands at its wearer, unbent: its bone is where the wearer's bone of
+	-- the same name is. A bone the wearer lacks is known to the client alone (a.drawn)
+	local up = a.bone >= 0 and parent.SPeditor_Attach
+	if up and up.wear then
+		local name, p, n = parent:GetBoneName(a.bone), parent, 0
+		while up and up.wear and IsValid(up.parent) and n < 32 do
+			p, n = up.parent, n + 1
+			up = p.SPeditor_Attach
+		end
+		local b = name and name ~= "__INVALIDBONE__" and p:LookupBone(name)
+		if b and S.IsRagdoll(p) then
+			local phys = SPeditor.PhysOfBoneUp(p, b)
+			if phys and phys >= 0 then
+				local fp, fa = drawnBody(p, phys)
+				if fp then return fp, fa end
+			end
+		elseif b then
+			p:GetBonePosition(0)
+			local m = p:GetBoneMatrix(b)
+			if m then return m:GetTranslation(), m:GetAngles() end
+		end
+	end
 	if a.phys >= 0 and S.IsRagdoll(parent) then
 		local fp, fa = drawnBody(parent, a.phys)
 		if fp then return fp, fa end
@@ -659,7 +681,8 @@ function S.Attach(ent, parent, bone, off)
 	end
 	-- drawn by the client: a bone of a model with a skeleton, or a bone with no body of its own
 	-- (a finger, hair); a constraint and a worn object keep the server's own offsets
-	local drawn = bone >= 0 and not mode and not wear and (not S.IsRagdoll(parent) or secondary)
+	local drawn = bone >= 0 and not mode and not wear and (not S.IsRagdoll(parent) or secondary
+		or (parent.SPeditor_Attach and parent.SPeditor_Attach.wear) or false)      -- (fork) a worn body: its copy
 
 	ent.SPeditor_AttachLost = nil
 	ent.SPeditor_Attach = { parent = parent, parentUID = parent.SPeditor_UID, phys = phys, bone = bone, wear = wear or nil, mode = mode, drawn = drawn or nil }
@@ -1684,9 +1707,12 @@ function S.SetEye(ent, v)
 		if v:Length() > 2000 then v = v:GetNormalized() * 2000 end
 		ent:SetEyeTarget(v)
 		ent.SPeditor_Eye = v
+		-- (fork) a client cannot read an eye target back, and the drawn copy of a worn body needs it
+		ent:SetNW2Vector("SPeditor_EyeAt", v)
 	else
 		ent:SetEyeTarget(vector_origin)
 		ent.SPeditor_Eye = nil
+		ent:SetNW2Vector("SPeditor_EyeAt", vector_origin)
 	end
 end
 

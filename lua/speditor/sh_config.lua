@@ -70,6 +70,16 @@ SPeditor.Net = {
 	Scale         = "SPeditor_Scale",
 	Attach        = "SPeditor_Attach",
 	Outfit        = "SPeditor_Outfit",      -- b0.2.4: put a saved outfit on a character (cl_presets.lua)
+	RigSwap       = "SPeditor_RigSwap",        -- (fork) another model in the place of an object (sv_rigmaker.lua)
+	-- (fork) composite models (sv_composite.lua, cl_composite.lua)
+	CompositeAdd      = "SPeditor_CompositeAdd",
+	CompositePart     = "SPeditor_CompositePart",
+	CompositeSave     = "SPeditor_CompositeSave",
+	CompositeSpawn    = "SPeditor_CompositeSpawn",
+	CompositeSpawned  = "SPeditor_CompositeSpawned",
+	CompositeDelete   = "SPeditor_CompositeDelete",
+	CompositeList     = "SPeditor_CompositeList",
+	CompositeListData = "SPeditor_CompositeListData",
 	Aim           = "SPeditor_Aim",
 	BoneAim       = "SPeditor_BoneAim",
 	IKTarget      = "SPeditor_IKTarget",

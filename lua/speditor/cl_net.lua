@@ -295,7 +295,10 @@ end
 -- its own (a finger, hair) of a ragdoll; nil for the others (the server works those out from bodies).
 function C.DrawnOffset(parent, bone, pos, ang)
 	if not (IsValid(parent) and bone and bone >= 0) then return nil end
-	if C.IsRagdoll(parent) and C.PhysIndexOfBone(parent, bone) ~= nil then return nil end
+	-- (fork) a worn body is drawn as its copy, whatever bodies it has of its own
+	if IsValid(parent.SPWorn) then
+		parent = parent.SPWorn
+	elseif C.IsRagdoll(parent) and C.PhysIndexOfBone(parent, bone) ~= nil then return nil end
 	parent:SetupBones()
 	local m = parent:GetBoneMatrix(bone)
 	if not m then return nil end

@@ -982,7 +982,7 @@ end
 
 SPeditor.Hook("GMFM_ViewportOverlay", "GMFM.GModPosers", function(view, ix, iy, iw, ih)
 	if eyePick and C.placeTool == eyePick.tool and IsValid(eyePick.ent) then
-		local ent = eyePick.ent
+		local ent = C.EyeBody(eyePick.ent)
 		local idx = ent:LookupAttachment("eyes")
 		local att = idx and idx > 0 and ent:GetAttachment(idx)
 		if att and C.MouseInViewport() then

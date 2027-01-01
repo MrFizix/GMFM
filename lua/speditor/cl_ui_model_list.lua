@@ -374,12 +374,17 @@ function UI.BuildBrowser()
 	status:SetTextColor(COL.DIM)
 
 	-- (fork) where a clicked model appears and how it is turned (cl_place.lua)
-	local plc = UI.Button(body, "", "icon16/arrow_in.png", function() SPeditor.Place.OpenWindow() end)
+	local plc = UI.Button(body, "", "icon16/arrow_in.png", function()
+		if SPeditor.Composite and SPeditor.Composite.Adding() then SPeditor.Composite.AddFrom(nil) return end
+		SPeditor.Place.OpenWindow()
+	end)
 	plc:Dock(BOTTOM)
 	plc:DockMargin(4, 2, 4, 0)
 	plc:SetTooltip(L("plc_title"))
 	plc.Think = function(s)
-		local t = "  " .. L("plc_menu") .. "  " .. SPeditor.Place.WhereText()
+		-- (fork) a clicked model goes to a part of a composite model (cl_composite.lua)
+		local to = SPeditor.Composite and SPeditor.Composite.Adding()
+		local t = to and "  " .. string.format(L("cmp_adding_to"), C.DisplayName(to)) or "  " .. L("plc_menu") .. "  " .. SPeditor.Place.WhereText()
 		if s.SPText ~= t then s.SPText = t s:SetText(t) end
 	end
 

@@ -830,6 +830,7 @@ function UI.Open()
 			if page then m:AddOption(page.title, function() Dock.ShowPage(id) end) end
 		end
 		m:AddOption(L("win_browser"), function() UI.ToggleBrowser() end)
+		if SPeditor.Composite then SPeditor.Composite.AddMenu(m) end      -- (fork)
 		m:AddOption(L("win_ref"), function() UI.OpenRef() end):SetIcon("icon16/film.png")
 		m:AddOption(L("render_title"), function() UI.OpenRenderDialog() end)
 		m:AddOption(L("mixer_title"), function() UI.OpenAudioMixer() end):SetIcon("icon16/sound.png")
