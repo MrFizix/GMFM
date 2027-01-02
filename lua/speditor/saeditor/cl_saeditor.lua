@@ -456,6 +456,9 @@ local function pushHistory(label, id)
 	end)
 end
 
+-- (fork) for the edits the server makes at the end of a physics take (cl_saeditor_record.lua)
+SA.NewOp, SA.PushOp = nextOp, pushHistory
+
 local function sendKey(id, action, uid, frame, arg, str)
 	COMP:NetStart("Key")
 	net.WriteUInt(id, 32)
@@ -1254,6 +1257,8 @@ local function step(d) SA.Seek(math.Clamp(math.floor(SA.frame + 0.5) + d, 0, SA.
 
 COMP:AddHotkey({ key = KEY_SPACE, fn = function() SA.Play() end, label = "Space", desc = "sa_hk_play" })
 COMP:AddHotkey({ key = KEY_K, fn = function() SA.SetKey() end, desc = "sa_hk_key" })
+-- (fork) P — the physics take: starts it, and ends it
+COMP:AddHotkey({ key = KEY_P, fn = function() SA.TogglePhysicsTake() end, desc = "sa_hk_phys" })
 COMP:AddHotkey({ key = KEY_K, shift = true, fn = function() SA.SetFaceKey() end, desc = "sa_hk_face_key" })
 -- (b0.2.6-misc.1) X — delete the keys selected on the timeline (as Blender's dope sheet)
 COMP:AddHotkey({ key = KEY_X, fn = function()

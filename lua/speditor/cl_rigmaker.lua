@@ -30,7 +30,7 @@ addStrings("en", {
 	rgm_add = "Add a bone to the selected", rgm_add_on = "Click on the model  (stop)", rgm_delete = "Delete the bone", rgm_name = "Name", rgm_ik = "Pulls the limb (IK), as a hand or a foot",
 	rgm_ik_tip = "Two bones above it bend when this one is moved", rgm_front = "Front", rgm_side = "Side", rgm_top = "Top",
 	rgm_create = "Create the rig", rgm_again = "Update the rig", rgm_busy = "Working… %d%%", rgm_done = "The rig is ready: bones — %d. Select a bone and turn it, or pull the squares of the rig", rgm_back = "Bring the original model back",
-	rgm_hint = "Left button: select and drag a bone  ·  right button: turn  ·  middle: move  ·  wheel: closer", rgm_many = "%d bones at most", rgm_bones = "Bones: %d",
+	rgm_hint = "Left button: select and drag a bone", rgm_many = "%d bones at most", rgm_bones = "Bones: %d",
 	rgm_limbs = "Limbs (pulled by IK)", rgm_limb = "Limb %d", rgm_end = "End", rgm_mid = "Fold", rgm_root = "Beginning", rgm_pelvis = "Pelvis", rgm_rings = "Rings (turned)",
 	rgm_find = "Find again", rgm_reset = "Without this rig", rgm_add_limb = "Add a limb", rgm_add_limb_need = "The selected bone has less than two bones above it", rgm_found = "Found: limbs — %d, rings — %d",
 	rgm_ctl_hint = "Changes are seen in the viewport at once and kept for every object with this model. Squares pull, diamonds turn the fold, rings turn.",
@@ -49,7 +49,7 @@ addStrings("ru", {
 	rgm_add = "Добавить кость к выбранной", rgm_add_on = "Щёлкните по модели  (закончить)", rgm_delete = "Удалить кость", rgm_name = "Имя", rgm_ik = "Тянет конечность (IK), как кисть или стопа",
 	rgm_ik_tip = "Две кости над ней сгибаются, когда её двигают", rgm_front = "Спереди", rgm_side = "Сбоку", rgm_top = "Сверху",
 	rgm_create = "Создать риг", rgm_again = "Обновить риг", rgm_busy = "Работаю… %d%%", rgm_done = "Риг готов, костей: %d. Выберите кость и поверните её или тяните за квадраты рига", rgm_back = "Вернуть исходную модель",
-	rgm_hint = "Левая кнопка: выбрать и тянуть кость  ·  правая: вращать  ·  средняя: сдвинуть  ·  колесо: ближе", rgm_many = "Не больше %d костей", rgm_bones = "Костей: %d",
+	rgm_hint = "Левая кнопка: выбрать и тянуть кость", rgm_many = "Не больше %d костей", rgm_bones = "Костей: %d",
 	rgm_limbs = "Конечности (тянутся, IK)", rgm_limb = "Конечность %d", rgm_end = "Конец", rgm_mid = "Сгиб", rgm_root = "Начало", rgm_pelvis = "Таз", rgm_rings = "Кольца (поворот)",
 	rgm_find = "Найти заново", rgm_reset = "Без этого рига", rgm_add_limb = "Добавить конечность", rgm_add_limb_need = "Над выбранной костью меньше двух костей", rgm_found = "Найдено: конечностей — %d, колец — %d",
 	rgm_ctl_hint = "Изменения сразу видны во вьюпорте и запоминаются для всех объектов с этой моделью. Квадраты тянут, ромбы поворачивают сгиб, кольца вращают.",
@@ -139,8 +139,8 @@ function R.Make(panel, src, V, joints, soft, done, reach)
 	name = string.sub(name, 1, 28) .. "_" .. os.date("%y%m%d%H%M%S")
 	while file.Exists(DIR .. "/" .. name .. ".dat", "DATA") do name = name .. "b" end
 	R.Run(panel, function(step)
-		if src.old then return B.Extend(src, joints, B.Reach(src, V, joints, reach, soft, step), name) end
-		local w = B.Weights(src, V, joints, soft, step)
+		if src.old then return B.Extend(src, joints, B.Paint(src, B.Reach(src, V, joints, reach, soft, step), joints, step), name) end
+		local w = B.Paint(src, B.Weights(src, V, joints, soft, step), joints, step)
 		return B.Build(src, joints, w, name)
 	end, function(ok, path, dat)
 		if not ok or not path then done(nil) return end
@@ -153,7 +153,7 @@ function R.Make(panel, src, V, joints, soft, done, reach)
 			for i = src.old + 1, #joints do
 				local j = joints[i]
 				plus[#plus + 1] = j.name
-				plain[#plain + 1] = { name = j.name, parent = joints[j.parent].name, ik = j.ik, pos = { j.pos.x, j.pos.y, j.pos.z }, tip = j.tip and { j.tip.x, j.tip.y, j.tip.z } or nil }
+				plain[#plain + 1] = { name = j.name, parent = joints[j.parent].name, ik = j.ik, area = B.AreaText(j), only = j.only, pos = { j.pos.x, j.pos.y, j.pos.z }, tip = j.tip and { j.tip.x, j.tip.y, j.tip.z } or nil }
 			end
 			file.Write(DIR .. "/" .. name .. ".json", util.TableToJSON({ model = src.path, base = src.old, soft = soft, reach = reach, joints = plain }, true))
 			-- the rig of the model itself goes on with the new bones beside it
@@ -165,7 +165,7 @@ function R.Make(panel, src, V, joints, soft, done, reach)
 			return
 		end
 		for i, j in ipairs(joints) do
-			plain[i] = { name = j.name, parent = j.parent, ik = j.ik, pos = { j.pos.x, j.pos.y, j.pos.z }, tip = j.tip and { j.tip.x, j.tip.y, j.tip.z } or nil }
+			plain[i] = { name = j.name, parent = j.parent, ik = j.ik, area = B.AreaText(j), only = j.only, pos = { j.pos.x, j.pos.y, j.pos.z }, tip = j.tip and { j.tip.x, j.tip.y, j.tip.z } or nil }
 		end
 		file.Write(DIR .. "/" .. name .. ".json", util.TableToJSON({ model = src.path, soft = soft, joints = plain }, true))
 		local limbs = chains(joints)
@@ -212,6 +212,10 @@ function R.OpenBones(ent)
 	left:SetWide(UI.S(270))
 	left:DockMargin(4, 4, 2, 4)
 	left.Paint = function() end
+	local head = vgui.Create("DPanel", body)
+	head:Dock(TOP)
+	head:DockMargin(2, 4, 4, 0)
+	head.Paint = function() end
 	local view = vgui.Create("DPanel", body)
 	view:Dock(FILL)
 	view:DockMargin(2, 4, 4, 4)
@@ -232,10 +236,21 @@ function R.OpenBones(ent)
 		SPeditor.Dock.pages.rigmaker = nil
 		if IsValid(csm) then csm:Remove() end
 		if M.reachMesh then M.reachMesh:Destroy() M.reachMesh = nil end
+		if M.paint then M.paint.Remove() end
 		if R.win == s then R.win = nil end
 	end
 	local mid, size = (src.mins + src.maxs) / 2, math.max((src.maxs - src.mins):Length(), 1)
 	local binds = many and B.OldJoints(src)
+	-- a character plays looking along X, its vertices often stand turned: where their front is
+	local yaw = 0
+	if many and IsValid(csm) then
+		csm:SetupBones()
+		local m = csm:GetBoneMatrix(0)
+		if m and binds[1].bind then
+			local f = (m * binds[1].bind:GetInverseTR()):GetInverseTR():GetAngles():Forward()
+			if math.abs(f.z) < 0.7 then yaw = math.Round(math.deg(math.atan2(f.y, f.x)) / 90) * 90 end
+		end
+	end
 	if many and IsValid(csm) then
 		-- as the vertices of the file stand: no animation, or the bones would be put beside the body
 		csm.RenderOverride = function(s)
@@ -246,40 +261,17 @@ function R.OpenBones(ent)
 			s:DrawModel()
 		end
 	end
-	local eye = { ang = Angle(8, 205, 0), zoom = 1, off = Vector() }
-	local FOV = 24
-	local function camera()
-		local w, h = view:GetSize()
-		local t = math.tan(math.rad(FOV) / 2)
-		-- the field of view goes across: a wide panel sees less in height
-		local dist = size * 0.56 / math.min(t, t * h / math.max(w, 1)) * eye.zoom
-		local look = mid + eye.off
-		return look - eye.ang:Forward() * dist, eye.ang, dist
-	end
-	local function toScreen(p)
-		local w, h = view:GetSize()
-		local o, a = camera()
-		local d = p - o
-		local f = math.max(d:Dot(a:Forward()), 0.01)
-		local k = w / 2 / math.tan(math.rad(FOV) / 2) / f
-		return w / 2 + d:Dot(a:Right()) * k, h / 2 - d:Dot(a:Up()) * k, f
-	end
-	local function ray(x, y)
-		local w, h = view:GetSize()
-		local o, a = camera()
-		local t = math.tan(math.rad(FOV) / 2) / (w / 2)
-		return o, (a:Forward() + a:Right() * (x - w / 2) * t + a:Up() * (h / 2 - y) * t):GetNormalized()
-	end
-	M.toScreen, M.eye = toScreen, eye
+	-- the camera, the floor and the ball of axes are in cl_rigview.lua
+	local N = R.View(view, mid, size, src.mins.z, yaw)
+	local eye, toScreen, ray = N.eye, N.Screen, N.Ray
+	M.toScreen, M.eye, M.nav = toScreen, eye, N
+	local paint          -- the brush
 
 	view.Paint = function(s, w, h)
-		surface.SetDrawColor(74, 80, 90)
-		surface.DrawRect(0, 0, w, h)
-		if IsValid(csm) then
-			local o, a, dist = camera()
-			local x, y = s:LocalToScreen(0, 0)
-			render.ClearDepth()
-			cam.Start3D(o, a, FOV, x, y, w, h, math.max(dist * 0.02, 0.1), dist * 4 + size)
+		N.Back(w, h)
+		N.Begin()
+		N.Grid()
+		if IsValid(csm) and not (paint.on and paint.Draw3D()) then
 			render.SuppressEngineLighting(true)
 			render.SetLightingOrigin(mid)
 			render.ResetModelLighting(0.45, 0.45, 0.48)
@@ -294,8 +286,8 @@ function R.OpenBones(ent)
 				render.SetMaterial(matReach)
 				M.reachMesh:Draw()
 			end
-			cam.End3D()
 		end
+		cam.End3D()
 		draw.NoTexture()
 		for i, j in ipairs(joints) do
 			local x, y = toScreen(j.pos)
@@ -327,8 +319,11 @@ function R.OpenBones(ent)
 			draw.RoundedBox(r - 1, x - r + 1, y - r + 1, r * 2 - 2, r * 2 - 2, i == sel and COL_SEL or j.ik and COL_IK or j.old and COL_OLD or COL_DOT)
 			if i == sel or s.hover == i then draw.SimpleTextOutlined(string.gsub(j.name, "^ValveBiped%.Bip01_", ""), "SPeditor.Small", x + r + 4, y, color_white, TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER, 1, color_black) end
 		end
-		if many then draw.SimpleText(L("rgm_own_hint"), "SPeditor.Small", w / 2, h - UI.S(26), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER) end
-		draw.SimpleText(L("rgm_hint"), "SPeditor.Small", w / 2, h - UI.S(10), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+		if paint.on then paint.Draw2D(w, h) end
+		N.Draw()
+		if many and not paint.on then draw.SimpleText(L("rgm_own_hint"), "SPeditor.Small", w / 2, h - UI.S(42), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER) end
+		draw.SimpleText(L(paint.on and "rgp_hint" or "rgm_hint"), "SPeditor.Small", w / 2, h - UI.S(26), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+		draw.SimpleText(L("rgv_hint"), "SPeditor.Small", w / 2, h - UI.S(10), color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
 		if s.GMFM_Busy then
 			surface.SetDrawColor(0, 0, 0, 170)
 			surface.DrawRect(0, 0, w, h)
@@ -408,7 +403,18 @@ function R.OpenBones(ent)
 	view.OnMousePressed = function(s, code)
 		if s.GMFM_Busy then return end
 		local x, y = s:CursorPos()
-		if code == MOUSE_LEFT then
+		local nav = N.Press(x, y, code)
+		if nav == true then return end
+		if nav then
+			s.drag = { kind = nav }
+		elseif code == MOUSE_LEFT and paint.on then
+			if R.Ctrl() then
+				local i = jointAt(x, y)
+				if i then sel = i refresh() end
+				return
+			end
+			if paint.Press(x, y) then s.drag = { kind = "paint" } end
+		elseif code == MOUSE_LEFT then
 			local i = jointAt(x, y)
 			if adding and not i then
 				local p = place(x, y)
@@ -418,8 +424,6 @@ function R.OpenBones(ent)
 			sel = i
 			refresh()
 			if i and not joints[i].old then s.drag = { kind = "joint", i = i } end
-		else
-			s.drag = { kind = code == MOUSE_RIGHT and "turn" or "pan" }
 		end
 		if s.drag then
 			s.drag.x, s.drag.y = x, y
@@ -430,12 +434,14 @@ function R.OpenBones(ent)
 		local d = s.drag
 		if not d then s.hover = jointAt(x, y) return end
 		local dx, dy = x - d.x, y - d.y
-		if d.kind == "turn" then
-			eye.ang = Angle(math.Clamp(eye.ang.p + dy * 0.4, -89, 89), eye.ang.y - dx * 0.4, 0)
-		elseif d.kind == "pan" then
-			local _, a, dist = camera()
-			local k = dist * math.tan(math.rad(FOV) / 2) / (s:GetWide() / 2)
-			eye.off = eye.off - a:Right() * dx * k + a:Up() * dy * k
+		if d.kind == "paint" then
+			paint.Move(x, y)
+			return
+		end
+		local nav = N.Drag(d, dx, dy)
+		if nav == false then return end
+		if nav then
+			-- the view was turned
 		elseif joints[d.i] then
 			if not d.moved and math.abs(dx) + math.abs(dy) < 3 then return end
 			d.moved = true
@@ -444,11 +450,25 @@ function R.OpenBones(ent)
 		d.x, d.y = x, y
 	end
 	view.OnMouseReleased = function(s)
-		if s.drag and s.drag.moved and M.ShowReach then M.ShowReach() end
+		local d = s.drag
 		s.drag = nil
+		if d and d.kind == "paint" then paint.Release() else N.Release(d) end
+		if d and d.kind == "joint" and d.moved and M.ShowReach then M.ShowReach() end
 		s:MouseCapture(false)
 	end
-	view.OnMouseWheeled = function(_, d) eye.zoom = math.Clamp(eye.zoom * (d > 0 and 0.88 or 1.14), 0.1, 3) return true end
+	view.OnMouseWheeled = function(_, d)
+		if paint.on and R.Ctrl() then paint.Resize(d) if M.SizeSlider then M.SizeSlider:SetValue(paint.size) end return true end
+		N.Zoom(d > 0 and 0.88 or 1.14)
+		return true
+	end
+	view.Think = function()
+		N.Think(sel and joints[sel] and joints[sel].pos)
+		paint.Think()
+	end
+	-- what the bones hold by themselves (M.auto) is counted for the brush too
+	paint = R.Painter(view, N, src, { joints = function() return joints end, sel = function() return sel end, auto = function() return M.auto end,
+		twin = function(j) return twin(j) end, reflect = function(p) return reflect(p) end, along = function(d) return d - mirror.n * (d:Dot(mirror.n) * 2) end, changed = function() M.painted = true end })
+	M.paint = paint
 
 	---------------------------------------------------------------- the left side
 	local function cap(text)
@@ -483,16 +503,23 @@ function R.OpenBones(ent)
 	M.Layout = layout
 	-- the part of the model that goes with the new bones
 	function M.ShowReach()
-		if not many then return end
+		-- other bones: what was counted for them is of no use
+		local mark = #joints
+		if M.mark ~= mark then M.mark, M.auto = mark, nil end
+		if not many and not paint.on then M.auto = nil return end
 		timer.Create("GMFM.RigReach", 0.15, 1, function()
 			if not IsValid(win) then return end
 			R.Run(view, function(step)
-				if #joints <= many then return {} end
+				if many and #joints <= many then return {}, {} end
 				volume(step)
-				return B.Reach(src, V, joints, reach, soft, step)
-			end, function(ok, take)
-				if not ok or not IsValid(win) then return end
-				M.take = take
+				local auto
+				if many then auto = B.Reach(src, V, joints, reach, soft, step) else auto = B.Weights(src, V, joints, soft, step) end
+				return auto, many and B.Paint(src, auto, joints, step) or auto
+			end, function(ok, auto, take)
+				if not ok or not IsValid(win) or M.mark ~= #joints then return end
+				M.auto, M.take = auto, take
+				paint.Dirty()
+				if not many then return end
 				if M.reachMesh then M.reachMesh:Destroy() M.reachMesh = nil end
 				local list = {}
 				for _, t in ipairs(src.tris) do
@@ -638,7 +665,7 @@ function R.OpenBones(ent)
 		end
 		local list = {}
 		for i, j in ipairs(joints) do
-			list[at[i]] = { name = j.name, parent = j.parent and at[j.parent], pos = Vector(j.pos), tip = j.tip and Vector(j.tip) or nil, ik = j.ik, old = j.old, bind = j.bind }
+			list[at[i]] = { name = j.name, parent = j.parent and at[j.parent], pos = Vector(j.pos), tip = j.tip and Vector(j.tip) or nil, ik = j.ik, old = j.old, bind = j.bind, area = j.area, only = j.only }
 		end
 		R.Run(view, function(step) return volume(step) end, function()
 			R.Make(view, src, V, list, soft, function(model)
@@ -689,23 +716,71 @@ function R.OpenBones(ent)
 		foot:InvalidateLayout()
 	end
 
-	-- the views
-	local bar = vgui.Create("DPanel", view)
-	bar:SetSize(UI.S(210), UI.S(24))
-	bar:SetPos(4, 4)
-	bar.Paint = function() end
-	for _, v in ipairs({ { "rgm_front", Angle(0, 180, 0) }, { "rgm_side", Angle(0, 90, 0) }, { "rgm_top", Angle(89, 180, 0) } }) do
-		local b = UI.Button(bar, L(v[1]), nil, function() eye.ang = Angle(v[2]) eye.off = Vector() end)
-		b:Dock(LEFT)
-		b:SetWide(UI.S(66))
+	-- the top: bones or brush, the views, and what the brush has
+	local function row(tall)
+		local r = vgui.Create("DPanel", head)
+		r:Dock(TOP)
+		r:DockMargin(0, 0, 0, 2)
+		r:SetTall(UI.S(tall or 24))
+		r.Paint = function() end
+		return r
 	end
+	local function lit(b, on)
+		b.PaintOver = function(_, w, h)
+			if not on() then return end
+			surface.SetDrawColor(COL.ACCENT or Color(90, 150, 255))
+			surface.DrawOutlinedRect(0, 0, w, h, 2)
+		end
+		return b
+	end
+	local function cell(r, w, b, tip)
+		b:Dock(LEFT)
+		b:DockMargin(0, 0, 3, 0)
+		b:SetWide(UI.S(w))
+		if tip then b:SetTooltip(L(tip)) end
+		return b
+	end
+	local r1, r2, r3 = row(), row(), row()
+	local function setPaint(on)
+		if view.GMFM_Busy then return end
+		adding = false
+		-- the brush needs a bone: the last one added
+		if on and not (sel and joints[sel] and not joints[sel].old) then
+			sel = not joints[#joints].old and #joints or sel
+		end
+		paint.SetOn(on)
+		for _, r in ipairs({ r2, r3 }) do r:SetVisible(on) end
+		head:SetTall(UI.S(on and 80 or 26))
+		body:InvalidateLayout()
+		refresh()
+	end
+	M.SetPaint = setPaint
+	lit(cell(r1, 90, UI.Button(r1, L("rgp_bones"), "icon16/vector.png", function() setPaint(false) end)), function() return not paint.on end)
+	lit(cell(r1, 150, UI.Button(r1, L("rgp_paint"), "icon16/paintbrush.png", function() setPaint(true) end)), function() return paint.on end)
+	local gap = vgui.Create("DPanel", r1)
+	gap.Paint = function() end
+	cell(r1, 12, gap)
+	for _, v in ipairs({ { "rgm_front", "front" }, { "rgm_side", "side" }, { "rgm_top", "top" } }) do
+		cell(r1, 66, UI.Button(r1, L(v[1]), nil, function() eye.off = Vector() N.Snap(N.VIEWS[v[2]]) end))
+	end
+	lit(cell(r2, 90, UI.Button(r2, L("rgp_add"), "icon16/add.png", function() paint.erase = false end)), function() return not paint.erase end)
+	lit(cell(r2, 90, UI.Button(r2, L("rgp_erase"), "icon16/delete.png", function() paint.erase = true end)), function() return paint.erase end)
+	M.SizeSlider = cell(r2, 190, UI.Slider(r2, L("rgp_size"), 5, 150, 0, paint.size, function(v) paint.size = math.Clamp(v, 5, 150) end))
+	cell(r2, 190, UI.Slider(r2, L("rgp_power"), 0.05, 1, 2, paint.power, function(v) paint.power = math.Clamp(v, 0.05, 1) end))
+	cell(r3, 130, UI.Button(r3, L("rgp_undo"), "icon16/arrow_undo.png", function() paint.Undo() end))
+	cell(r3, 140, UI.Button(r3, L("rgp_clear"), "icon16/page_white.png", function() paint.Clear() end), "rgp_clear_tip")
+	cell(r3, 130, UI.Button(r3, L("rgp_auto"), "icon16/wand.png", function() paint.Auto() end), "rgp_auto_tip")
+	cell(r3, 110, UI.Check(r3, L("rgp_through"), false, function(v) paint.through = v end), "rgp_through_tip")
+	r2:SetVisible(false)
+	r3:SetVisible(false)
+	head:SetTall(UI.S(26))
 
 	if many then
 		joints = binds
 		local num2 = {}
 		for i, j in ipairs(joints) do num2[j.name] = i end
 		for _, j in ipairs(recipe and recipe.base and recipe.joints or {}) do
-			joints[#joints + 1] = { name = j.name, parent = num2[j.parent] or 1, ik = j.ik or nil, pos = Vector(j.pos[1], j.pos[2], j.pos[3]), tip = j.tip and Vector(j.tip[1], j.tip[2], j.tip[3]) or nil }
+			joints[#joints + 1] = { name = j.name, parent = num2[j.parent] or 1, ik = j.ik or nil, area = B.AreaRead(j.area, src.n), only = j.only or nil, pos = Vector(j.pos[1], j.pos[2], j.pos[3]), tip = j.tip and Vector(j.tip[1], j.tip[2], j.tip[3]) or nil }
 			num2[j.name] = #joints
 		end
 		M.joints = joints
@@ -713,7 +788,7 @@ function R.OpenBones(ent)
 		refresh()
 	elseif recipe then
 		for i, j in ipairs(recipe.joints) do
-			joints[i] = { name = j.name, parent = tonumber(j.parent), ik = j.ik or nil, pos = Vector(j.pos[1], j.pos[2], j.pos[3]), tip = j.tip and Vector(j.tip[1], j.tip[2], j.tip[3]) or nil }
+			joints[i] = { name = j.name, parent = tonumber(j.parent), ik = j.ik or nil, area = B.AreaRead(j.area, src.n), only = j.only or nil, pos = Vector(j.pos[1], j.pos[2], j.pos[3]), tip = j.tip and Vector(j.tip[1], j.tip[2], j.tip[3]) or nil }
 		end
 		M.joints = joints
 		R.Run(view, function(step) return volume(step) end, function() end)

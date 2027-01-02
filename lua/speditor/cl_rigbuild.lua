@@ -10,7 +10,7 @@ IK, keys, scenes, lights and the render need nothing of their own. The window: c
   B.Build(src, joints, weights, name) -> model path, file of the data folder
 joints = { { name, parent = number or nil, pos = Vector, tip = Vector or nil }, … }, a parent goes before
 its children, in the space of the model as it stands. A model with a skeleton (src.old bones): B.OldJoints,
-B.Reach, B.Extend. step() is called often: a place to yield.
+B.Reach, B.Extend, B.Paint (areas painted by hand). step() is called often: a place to yield.
 ]]
 SPeditor.RigBuild = SPeditor.RigBuild or {}
 local B = SPeditor.RigBuild
@@ -681,6 +681,147 @@ function B.Reach(src, V, joints, reach, soft, step)
 		if v % 200 == 0 then step(0.6 + 0.4 * v / src.n) end
 	end
 	return out
+end
+
+---------------------------------------------------------------------
+-- The painted areas (user's request): joint.area = { [vertex] = how much of it goes with the bone, 0…1 },
+-- joint.only — the bone takes nothing but what is painted. What is not painted is worked out as before.
+---------------------------------------------------------------------
+-- the bones of a vertex as one row { bone, weight, … } of the sum 1; bone 0 — those the model had
+function B.Row(src, auto, v)
+	local t = auto and auto[v]
+	if not src.old then return t or {} end
+	if not t then return { 0, 1 } end
+	local r = { 0, 1 - t[1] }
+	for k = 2, #t, 2 do r[k + 1], r[k + 2] = t[k], t[k + 1] * t[1] end
+	return r
+end
+
+function B.PaintedJoints(joints)
+	local out = {}
+	for i, j in ipairs(joints) do if not j.old and (j.only or j.area and next(j.area) ~= nil) then out[#out + 1] = i end end
+	return out
+end
+
+-- row with the painted shares in it; the other bones keep their proportions in what is left
+function B.Mix(src, joints, painted, row, v)
+	local fixed, fs
+	for _, i in ipairs(painted) do
+		local j = joints[i]
+		local a = j.area and j.area[v] or j.only and 0 or nil
+		if a then
+			fixed = fixed or {}
+			fixed[i], fs = a, (fs or 0) + a
+		end
+	end
+	if not fixed then return row end
+	local out, rest, k0 = {}, 0, fs > 1 and 1 / fs or 1
+	for i, a in pairs(fixed) do if a > 0.004 then out[#out + 1] = i out[#out + 1] = a * k0 end end
+	local left = 1 - math.min(fs, 1)
+	if left < 0.004 then return out end
+	for k = 1, #row, 2 do if not fixed[row[k]] then rest = rest + row[k + 1] end end
+	if rest > 0.004 then
+		for k = 1, #row, 2 do if not fixed[row[k]] then out[#out + 1] = row[k] out[#out + 1] = row[k + 1] / rest * left end end
+		return out
+	end
+	-- nobody else holds it: the bones of the model, or the nearest bone above that may take it
+	local heir = src.old and 0 or nil
+	if not heir then
+		for k = 1, #row, 2 do
+			local up = joints[row[k]] and joints[row[k]].parent
+			while up and fixed[up] do up = joints[up].parent end
+			if up then heir = up break end
+		end
+	end
+	if not heir then for i in ipairs(joints) do if not fixed[i] then heir = i break end end end
+	if heir then
+		out[#out + 1] = heir
+		out[#out + 1] = left
+	elseif fs > 0.004 then
+		for k = 2, #out, 2 do out[k] = out[k] / fs end
+	else
+		return row
+	end
+	return out
+end
+
+-- what B.Weights or B.Reach found, with the painted areas; the same kind of table
+function B.Paint(src, auto, joints, step)
+	local painted = B.PaintedJoints(joints)
+	if #painted == 0 then return auto end
+	local out = {}
+	for v = 0, src.n - 1 do
+		local row = B.Row(src, auto, v)
+		local r = B.Mix(src, joints, painted, row, v)
+		if r == row then
+			out[v] = auto[v]
+		else
+			local all = {}
+			for k = 1, #r, 2 do all[#all + 1] = { r[k], r[k + 1] } end
+			table.sort(all, function(a, b) return a[2] > b[2] end)
+			local t, sum = {}, 0
+			if src.old then
+				local own = 0
+				for _, a in ipairs(all) do if a[1] ~= 0 and own < 3 then own, sum = own + 1, sum + a[2] t[#t + 1] = a end end
+				if sum > 0.01 then
+					local q = { math.min(sum, 1) }
+					for _, a in ipairs(t) do q[#q + 1] = a[1] q[#q + 1] = a[2] / sum end
+					out[v] = q
+				end
+			else
+				for k = 1, math.min(#all, 3) do sum = sum + all[k][2] end
+				for k = 1, math.min(#all, 3) do t[#t + 1] = all[k][1] t[#t + 1] = all[k][2] / sum end
+				out[v] = t
+			end
+		end
+		if step and v % 500 == 0 then step() end
+	end
+	return out
+end
+
+-- an area as a short text for the recipe, and back
+function B.AreaText(j)
+	local t = {}
+	for v, a in SortedPairs(j.area or {}) do t[#t + 1] = v .. ":" .. math.Round(a * 100) end
+	return #t > 0 and table.concat(t, " ") or nil
+end
+function B.AreaRead(s, n)
+	if not isstring(s) then return nil end
+	local t = {}
+	for v, a in string.gmatch(s, "(%d+):(%d+)") do
+		v = tonumber(v)
+		if v < n then t[v] = math.Clamp(tonumber(a) / 100, 0, 1) end
+	end
+	return next(t) ~= nil and t or nil
+end
+
+-- the first triangle on a ray: how far it is, and its number
+function B.Hit(src, o, d)
+	local X, Y, Z, tris = src.X, src.Y, src.Z, src.tris
+	local ox, oy, oz, dx, dy, dz = o.x, o.y, o.z, d.x, d.y, d.z
+	local best, which
+	for n = 1, #tris do
+		local t = tris[n]
+		local a, b, c = t[1], t[2], t[3]
+		local ax, ay, az = X[a], Y[a], Z[a]
+		local ux, uy, uz = X[b] - ax, Y[b] - ay, Z[b] - az
+		local vx, vy, vz = X[c] - ax, Y[c] - ay, Z[c] - az
+		local px, py, pz = dy * vz - dz * vy, dz * vx - dx * vz, dx * vy - dy * vx
+		local det = ux * px + uy * py + uz * pz
+		if det > 1e-9 or det < -1e-9 then
+			local sx, sy, sz = ox - ax, oy - ay, oz - az
+			local u = (sx * px + sy * py + sz * pz) / det
+			if u >= 0 and u <= 1 then
+				local qx, qy, qz = sy * uz - sz * uy, sz * ux - sx * uz, sx * uy - sy * ux
+				local w = (dx * qx + dy * qy + dz * qz) / det
+				if w >= 0 and u + w <= 1 then
+					local f = (vx * qx + vy * qy + vz * qz) / det
+					if f > 0 and (not best or f < best) then best, which = f, n end
+				end
+			end
+		end
+	end
+	return best, which
 end
 
 -- the bones and weights of a vertex: { bone, weight, … } as the files number them

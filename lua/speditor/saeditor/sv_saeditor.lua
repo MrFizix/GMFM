@@ -1631,6 +1631,7 @@ end
 local function opAfter(ply, op, uid)
 	op.after[uid] = copyTrack(anim(ply).tracks[uid])
 end
+SA.OpBefore, SA.OpAfter = opBefore, opAfter       -- (fork) for the recorder (sv_saeditor_record.lua)
 
 -- a part takes the value v (partValue of another snapshot) in the snapshot st (a copy being built)
 local function putPart(st, part, v)
@@ -3384,6 +3385,13 @@ COMP:NetReceive("Restore", function(ply)
 				look.color = (col.r < 255 or col.g < 255 or col.b < 255 or col.a < 255) and { col.r, col.g, col.b, col.a } or nil
 				e.SPeditor_Look = next(look) ~= nil and look or nil
 			end
+		end
+	end
+	-- (fork) a physics take undone: what had no keys before it goes back to where it stood
+	if op.bodies and not after then
+		for uid, list in pairs(op.bodies) do
+			local e = S.FindUID(ply, uid)
+			if IsValid(e) then SA.PutBodies(e, list) end
 		end
 	end
 	SA.SendSummary(ply)

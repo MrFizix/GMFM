@@ -514,6 +514,19 @@ local function buildTimeline(page)
 	iconBtn("icon16/television.png", L("sa_show_player_tip"), function() SA.StartShow() end)
 	iconBtn("icon16/eye.png", L("sa_show_eyes_tip"), function() SA.StartShow("eyes") end)
 	iconBtn("icon16/webcam.png", L("sa_rec_title"), function() SA.OpenRecord() end)
+	-- (fork) the physics alone has a button of its own: a press starts the take, one more ends it
+	local physBtn = iconBtn("icon16/sport_soccer.png", "", function() SA.TogglePhysicsTake() end, function() return SA.PhysicsTakeOn() end)
+	local physThink = physBtn.Think
+	physBtn.Think = function(s)
+		if physThink then physThink(s) end
+		local on = SA.PhysicsTakeOn()
+		local key = C.Keys.Text("comp:" .. COMP.id .. "." .. KEY_P)
+		if s.SPOn == on and s.SPKey == key then return end
+		s.SPOn, s.SPKey = on, key
+		key = key ~= "" and " (" .. key .. ")" or ""
+		s:SetIcon(on and "icon16/stop.png" or "icon16/sport_soccer.png")
+		s:SetTooltip(on and L("sa_rec_phys_stop") .. key or L("sa_rec_phys_go") .. key .. "\n" .. L("sa_rec_phys_go_tip"))
+	end
 	iconBtn("icon16/heart.png", L("sa_proc_title"), function() SA.OpenProc(C.selected) end)
 	iconBtn("icon16/arrow_switch.png", L("sa_smh_title"), function() SA.OpenSMH() end)
 	-- "0": back to frame 0 with the whole animation in view (the timeline is endless, a0.9)
@@ -3333,6 +3346,7 @@ COMP:AddMenu("file", function(m)
 	if so and so.SetIcon then so:SetIcon("icon16/television.png") end
 	SA.ShowMenu(sm)
 	m:AddOption(L("sa_rec_title") .. "…", function() SA.OpenRecord() end):SetIcon("icon16/webcam.png")
+	m:AddOption(L(SA.PhysicsTakeOn() and "sa_rec_phys_stop" or "sa_rec_phys_go"), function() SA.TogglePhysicsTake() end):SetIcon(SA.PhysicsTakeOn() and "icon16/stop.png" or "icon16/sport_soccer.png")
 	m:AddOption(L("sa_smh_title") .. "…", function() SA.OpenSMH() end):SetIcon("icon16/arrow_switch.png")
 end)
 

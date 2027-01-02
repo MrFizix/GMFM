@@ -51,7 +51,7 @@ UI.GuideTextsSeen = UI.GuideTextsSeen or {}
 
 -- the text of a block in the editor's language; a language pack translates it by its
 -- English text (SPeditor.AddLanguage{ texts = … })
-local function T(en, ru)
+local function raw(en, ru)
 	local lang = GetConVarString("gmfm_language")
 	if lang == "ru" and ru then return ru end
 	if isstring(en) then
@@ -61,6 +61,7 @@ local function T(en, ru)
 	end
 	return en or ru or ""
 end
+local function T(en, ru) return SPeditor.Client.Keys.Doc(raw(en, ru)) end      -- (fork) with the keys in use
 UI.GuideText = T
 
 local function sorted()
@@ -552,7 +553,7 @@ local function textOf(g)
 	for _, b in ipairs(g.blocks or {}) do
 		if b[1] == "steps" then
 			local list = T(b.en, b.ru)
-			for _, st in ipairs(istable(list) and list or {}) do parts[#parts + 1] = (list == b.en) and T(st) or st end
+			for _, st in ipairs(istable(list) and list or {}) do parts[#parts + 1] = T(st) end
 		elseif b[1] == "keys" then
 			for _, k in ipairs(b[2] or {}) do parts[#parts + 1] = k[1] .. " " .. (k[4] or "") .. " " .. T(k[2], k[3]) end
 		elseif b[1] == "img" or b[1] == "see" then
@@ -680,7 +681,7 @@ local function buildBlocks(scroll, g, nav)
 			local list = T(b.en, b.ru)
 			for i, s in ipairs(istable(list) and list or {}) do
 				-- a language pack translates the English steps one by one
-				textBlock(scroll, i .. ".  " .. (list == b.en and T(s) or s), "SPeditor.Small", COL.TEXT, 18)
+				textBlock(scroll, i .. ".  " .. T(s), "SPeditor.Small", COL.TEXT, 18)
 			end
 		elseif kind == "img" then
 			imageBlock(scroll, b[2], T(b[3], b[4]), b.marks)

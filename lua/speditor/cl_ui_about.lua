@@ -562,7 +562,7 @@ end
 function UI.OpenCameraSettings()
 	if Dock.ShowPage("camset") then return end
 	local W = 400
-	local win, body = Dock.Create({ key = "camset", id = "camset", title = L("cam_settings"), w = W, h = 270,
+	local win, body = Dock.Create({ key = "camset", id = "camset", title = L("cam_settings"), w = W, h = 300,
 			x = math.floor(ScrW() / 2 - W / 2), y = 160, dockable = false, icon = "icon16/camera_edit.png" })
 	win.minW, win.minH = UI.S(320), UI.S(240)
 
@@ -573,6 +573,9 @@ function UI.OpenCameraSettings()
 
 	local speed = UI.Slider(body, L("cam_speed"), 16, 4000, 0, C.GetFlySpeed(), function(v)
 		if not syncing then C.SetFlySpeed(v) end
+	end)
+	local sens = UI.Slider(body, L("cam_sens"), 0.05, 3, 2, C.GetCamSens(), function(v)
+		if not syncing then C.SetCamSens(v) end
 	end)
 	local wheel = UI.Slider(body, L("cam_wheel"), 0.1, 4, 2, C.GetWheelScale(), function(v)
 		if not syncing then C.SetWheelScale(v) end
@@ -585,7 +588,7 @@ function UI.OpenCameraSettings()
 		C.camera.fovPending = nil
 		C.SetWorkFOV(v)
 	end)
-	for _, s in ipairs({ speed, wheel, smooth, fov }) do s:DockMargin(8, 3, 8, 3) end
+	for _, s in ipairs({ speed, sens, wheel, smooth, fov }) do s:DockMargin(8, 3, 8, 3) end
 
 	-- FOV is changed both by the wheel (Alt + wheel) and by loading a scene: the slider follows
 	SPeditor.Hook("SPeditor_WorkFOVChanged", "SPeditor.CamSettings", function(v)
@@ -611,6 +614,7 @@ function UI.OpenCameraSettings()
 	UI.StyleButton(reset, nil, 3)
 	reset.DoClick = function()
 		speed:SetValue(D.speed)
+		sens:SetValue(D.sens)
 		wheel:SetValue(D.wheel)
 		smooth:SetValue(D.smooth)
 		fov:SetValue(D.fov)

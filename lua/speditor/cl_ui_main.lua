@@ -340,12 +340,19 @@ local function buildViewport(title, key, pass)
 		if sep then sep:SetVisible(any) end
 	end
 
-	addVpButton("move", L("act_move"), "icon16/arrow_out.png", L("act_move") .. " (1)", function() C.gizmo.mode = "move" end,
+	addVpButton("move", L("act_move"), "icon16/arrow_out.png", SPeditor.Client.Keys.Doc(L("act_move") .. " (1)"), function() C.gizmo.mode = "move" end,
 	function() return C.gizmo.mode == "move" end)
-	addVpButton("rotate", L("act_rotate"), "icon16/arrow_rotate_clockwise.png", L("act_rotate") .. " (2)", function() C.gizmo.mode = "rotate" end,
+	addVpButton("rotate", L("act_rotate"), "icon16/arrow_rotate_clockwise.png", SPeditor.Client.Keys.Doc(L("act_rotate") .. " (2)"), function() C.gizmo.mode = "rotate" end,
 	function() return C.gizmo.mode == "rotate" end)
-	addVpButton("scale", L("act_scale"), "icon16/arrow_inout.png", L("act_scale") .. " (4)", function() C.gizmo.mode = "scale" end,
+	addVpButton("scale", L("act_scale"), "icon16/arrow_inout.png", SPeditor.Client.Keys.Doc(L("act_scale") .. " (4)"), function() C.gizmo.mode = "scale" end,
 	function() return C.gizmo.mode == "scale" end)
+	-- (fork) another key for a tool: its button says so
+	SPeditor.Hook("SPeditor_KeysChanged", bar, function()
+		for _, d in ipairs(vpButtons) do
+			local n = ({ move = 1, rotate = 2, scale = 4 })[d.id]
+			if n and IsValid(d.btn) then d.btn:SetTooltip(SPeditor.Client.Keys.Doc(d.label .. " (" .. n .. ")")) end
+		end
+	end)
 	addVpButton("world", L("view_space"), "icon16/world.png", L("view_space"), function()
 		C.gizmo.space = (C.gizmo.space == "world") and "local" or "world"
 	end, function() return C.gizmo.space == "world" end)
@@ -877,7 +884,7 @@ function UI.Open()
 				rs:AddOption(L("line_width_" .. i), function() RunConsoleCommand("gmfm_rig_width", tostring(v)) end):SetChecked(math.abs(C.GetRigWidth() - v) < 0.01)
 			end
 			rs:AddSpacer()
-			rs:AddOption(L("rig_rings"), function() RunConsoleCommand("gmfm_rig_rings", C.RigRings() and "0" or "1") end):SetChecked(C.RigRings())
+			rs:AddOption(L("rig_rings"), function() RunConsoleCommand("gmfm_rig_circles", C.RigRings() and "0" or "1") end):SetChecked(C.RigRings())
 		end
 		m:AddOption(L("view_camview"), function()
 			if C.GetViewCamera() then C.StopViewCamera()
@@ -1053,7 +1060,7 @@ function UI.Open()
 			fps = math.Round(1 / math.max(RealFrameTime(), 0.0001))
 		end
 		local modText = SPeditor.Components.StatusText()
-		draw.SimpleText(modText ~= "" and modText or L("hint_short"), "SPeditor.Small", 8, h / 2, modText ~= "" and txt or dim,
+		draw.SimpleText(modText ~= "" and modText or SPeditor.Client.Keys.Doc(L("hint_short")), "SPeditor.Small", 8, h / 2, modText ~= "" and txt or dim,
 			TEXT_ALIGN_LEFT, TEXT_ALIGN_CENTER)
 		local rw, rh = C.GetRenderSize()
 		local sel = IsValid(C.selected) and C.DisplayName(C.selected) or "—"

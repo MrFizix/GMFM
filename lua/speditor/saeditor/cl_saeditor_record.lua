@@ -57,7 +57,7 @@ function SA.RecSetWeaponList(list) RunConsoleCommand("gmfm_rec_weaponlist", tabl
 
 local function send(action, t)
 	COMP:NetStart("Rec")
-	net.WriteUInt(action, 3)
+	net.WriteUInt(action, 4)
 	if action ~= 0 then SPeditor.WriteTable(t) end
 	net.SendToServer()
 end
@@ -521,7 +521,19 @@ function SA.StartPhysicsTake(uids, from)
 	end
 	SA.rec = { inEditor = true }
 	send(1, { step = cvStep:GetInt(), npcs = false, sounds = false, effects = false, noPlayer = true,
-		from = from or math.floor(SA.frame + 0.5), phys = list })
+		from = from or math.floor(SA.frame + 0.5), phys = list, op = SA.NewOp() })
+end
+
+-- (fork) the objects let go by the take that is running (the gizmo pulls them, cl_gizmo.lua)
+function C.PhysicsTakeUIDs() return SA.rec and SA.rec.inEditor and SA.rec.on and SA.rec.uids or nil end
+function C.PhysicsTakeRelease() if C.PhysicsTakeUIDs() then send(8, {}) end end
+
+-- (fork) the button of the timeline and the row of the File menu
+function SA.PhysicsTakeOn() return SA.rec ~= nil and SA.rec.inEditor == true end
+function SA.TogglePhysicsTake()
+	if not SA.PhysicsTakeOn() then SA.StartPhysicsTake()
+	-- a second press before the server has answered would leave its take without an owner
+	elseif SA.rec.on then SA.StopRecording() end
 end
 
 function SA.StopRecording()
@@ -569,6 +581,8 @@ COMP:NetReceive("Rec", function()
 		-- for the sounds of this client: the take's clock and the option of the interface sounds
 		SA.rec.t0srv, SA.rec.f0, SA.rec.fps = tonumber(t.t0) or CurTime(), tonumber(t.f0) or 0, tonumber(t.fps) or 24
 		SA.rec.step = tonumber(t.step) or 2
+		SA.rec.uids = {}
+		for _, uid in ipairs(t.phys or {}) do SA.rec.uids[uid] = true end
 		if cvSounds:GetBool() and not SA.rec.inEditor then SA.rec.csnd, SA.rec.uiSounds = {}, cvUISnd:GetBool() end
 		if cvEffects:GetBool() and not SA.rec.inEditor then
 			SA.rec.cfx, SA.rec.radius = {}, cvRadius:GetFloat()
@@ -581,6 +595,8 @@ COMP:NetReceive("Rec", function()
 	elseif t.state == "stopped" then
 		SA.rec = nil
 		local m = t.made or {}
+		-- (fork) the physics of a take is one step of undo
+		if t.op and (m.phys or 0) > 0 then SA.PushOp("sa phys take", t.op) end
 		if (m.phys or 0) > 0 and (m.actors or 0) == 0 then
 			SPeditor.Notify(string.format(L("sa_rec_done_phys"), m.phys, m.keys or 0), 2)
 		else
@@ -937,20 +953,7 @@ function SA.OpenRecord()
 	end, 30)
 	go:DockMargin(8, 10, 8, 4)
 	UI.StyleButton(go, true)
-	-- physics alone, without leaving the editor
-	local phys = UI.Button(body, L("sa_rec_phys_go"), "icon16/sport_soccer.png", function()
-		if SA.rec and SA.rec.inEditor then SA.StopRecording() else SA.StartPhysicsTake() end
-	end, 28)
-	phys:DockMargin(8, 4, 8, 4)
-	phys:SetTooltip(L("sa_rec_phys_go_tip"))
-	phys.Think = function(s)
-		local on = SA.rec and SA.rec.inEditor and true or false
-		if s.SPOn ~= on then
-			s.SPOn = on
-			s:SetText((UI.ButtonPad or "  ") .. L(on and "sa_rec_phys_stop" or "sa_rec_phys_go"))
-			s:SetIcon(on and "icon16/stop.png" or "icon16/sport_soccer.png")
-		end
-	end
+	-- (fork) physics alone has a button of its own on the timeline (cl_saeditor_ui.lua)
 	UI.Button(body, L("guide_open"), "icon16/help.png", function() UI.OpenGuide("sa_rec") end):DockMargin(8, 4, 8, 4)
 	return win
 end

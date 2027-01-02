@@ -42,7 +42,15 @@ function C.PushHistory(label, undoFn, redoFn)
 	hook.Run("SPeditor_HistoryPushed", label)     -- for SAeditor: "something in the scene was changed"
 end
 
+-- (fork) not in the middle of a physics take: a step back would pull at the falling bodies
+local function inTake()
+	if not (C.PhysicsTakeUIDs and C.PhysicsTakeUIDs()) then return false end
+	SPeditor.Notify("#sa_rec_phys_undo", 0)
+	return true
+end
+
 function C.Undo()
+	if inTake() then return end
 	local e = table.remove(undoStack)
 	if not e then
 		SPeditor.Notify("#undo_nothing", 0)
@@ -55,6 +63,7 @@ function C.Undo()
 end
 
 function C.Redo()
+	if inTake() then return end
 	local e = table.remove(redoStack)
 	if not e then
 		SPeditor.Notify("#redo_nothing", 0)

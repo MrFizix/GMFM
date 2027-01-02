@@ -35,14 +35,17 @@ local L   = SPeditor.L
 
 local cvRig = CreateClientConVar("gmfm_rig", "0", true, false, "Character rig controls in the viewport (as SFM's rig)")
 -- size and line width of the controls (b0.1: on a face or a hand close up they covered what was
--- being posed), times the default; head = false leaves out the rings of the spine, neck and head
+-- being posed), times the default; gmfm_rig_circles shows the green rings
 local cvSize  = CreateClientConVar("gmfm_rig_size", "1", true, false, "Rig control size, times the default (0.2..3)")
 local cvWidth = CreateClientConVar("gmfm_rig_width", "1", true, false, "Rig line width, times the default (0.2..3)")
-local cvRings = CreateClientConVar("gmfm_rig_rings", "1", true, false, "Rig: show the rings of the spine, neck and head")
+-- (fork) the green rings, the one of the pelvis too, are off unless asked for (user's request); a new
+-- name, as the old one is saved as 1 with everybody
+local cvRings = CreateClientConVar("gmfm_rig_circles", "0", true, false, "Rig: show the green rings of the pelvis, spine, neck and head")
 C.RIG_SIZES = { 0.35, 0.6, 1, 1.5 }
 function C.GetRigSize() return math.Clamp(cvSize:GetFloat(), 0.2, 3) end
 function C.GetRigWidth() return math.Clamp(cvWidth:GetFloat(), 0.2, 3) end
 function C.RigRings() return cvRings:GetBool() end
+local function shown(c) return (c.kind ~= "fk" and c.kind ~= "root") or C.RigRings() end
 function C.RigOn() return cvRig:GetBool() end
 function C.SetRig(on) RunConsoleCommand("gmfm_rig", on and "1" or "0") end
 
@@ -211,7 +214,7 @@ function Rig.Pick(ent)
 	local best, bestD
 	local k = math.Clamp(C.GetRigSize(), 0.5, 2)
 	for _, c in ipairs(Rig.Controls(ent)) do
-		local p = (c.kind ~= "fk" or C.RigRings()) and C.GetBoneWorld(ent, c.bone)
+		local p = shown(c) and C.GetBoneWorld(ent, c.bone)
 		if p then
 			local x, y, vis = C.ProjectToViewport(p)
 			if vis then
@@ -248,7 +251,7 @@ function Rig.Draw(ent)
 	local size, width = C.GetRigSize(), C.GetRigWidth()
 	for _, c in ipairs(Rig.Controls(ent)) do
 		local p, a
-		if c.kind ~= "fk" or C.RigRings() then p, a = C.GetBoneWorld(ent, c.bone) end
+		if shown(c) then p, a = C.GetBoneWorld(ent, c.bone) end
 		if p then
 			local s = math.max(p:Distance(vp) * 0.022 * size, 0.3)
 			local col = SIDE_COL[c.side] or SIDE_COL.C

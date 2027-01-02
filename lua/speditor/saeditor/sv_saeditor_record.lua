@@ -276,6 +276,106 @@ COMP:Hook("Think", function()
 	end
 end, "record")
 
+-- (fork) Pulling a body during a physics take. The gizmo only asks for a place (S.PullBody): the body
+-- is driven there by its speed, so it stays in the simulation — it pushes what is in its way, stops at
+-- a wall, drags the rest of the ragdoll along — and flies on when let go. Before, a move froze the body
+-- and took it out of the collisions: the object stood still for the rest of the take (user's bug).
+local PULL_TIME, PULL_SPEED, PULL_TURN = 0.3, 1500, 1080
+function S.PullBody(ent, idx, pos, ang)
+	ent.GMFM_Pull = ent.GMFM_Pull or {}
+	local was = ent.GMFM_Pull[idx]
+	ent.GMFM_Pull[idx] = { pos = pos, ang = ang, till = CurTime() + PULL_TIME, lead = was and was.lead or Vector() }
+end
+
+-- the turn from the angles of a body to ang, in its own space: an axis times degrees
+local function turnTo(p, ang)
+	local _, rel = WorldToLocal(vector_origin, ang, vector_origin, p:GetAngles())
+	local m = Matrix()
+	m:SetAngles(rel)
+	local ax = Vector(m:GetField(3, 2) - m:GetField(2, 3), m:GetField(1, 3) - m:GetField(3, 1), m:GetField(2, 1) - m:GetField(1, 2))
+	local deg = math.deg(math.acos(math.Clamp((m:GetField(1, 1) + m:GetField(2, 2) + m:GetField(3, 3) - 1) / 2, -1, 1)))
+	if deg < 0.05 then return vector_origin end
+	if ax:LengthSqr() < 1e-8 then ax = Vector(0, 0, 1) end
+	ax:Normalize()
+	return ax * deg
+end
+
+local function clampLen(v, len)
+	local l = v:Length()
+	return l > len and v * (len / l) or v
+end
+
+COMP:Hook("Tick", function()
+	for _, rec in pairs(R) do
+		if rec.on and rec.noPlayer then
+			for _, sub in pairs(rec.subjects) do
+				local ent = sub.ent
+				if sub.kind == "phys" and IsValid(ent) then
+					local pull, far = ent.GMFM_Pull, Vector()
+					for i = 0, ent:GetPhysicsObjectCount() - 1 do
+						local p = ent:GetPhysicsObjectNum(i)
+						if IsValid(p) then
+							-- another tool froze it: in a take it is loose
+							if not p:IsMotionEnabled() then p:EnableMotion(true) p:Wake() end
+							local h = pull and pull[i]
+							if h and h.till < CurTime() then pull[i], h = nil, nil end
+							if h then
+								p:Wake()
+								local k = 0.4 / engine.TickInterval()
+								local d = h.pos - p:GetPos()
+								-- a limb under the weight of its body hangs short of the place: it is led past it
+								if S.IsRagdoll(ent) then
+									h.lead = clampLen(h.lead + d * (engine.TickInterval() * 1.5), 40)
+									d = d + h.lead
+								end
+								p:SetVelocity(clampLen(d * k, PULL_SPEED))
+								if d:LengthSqr() > far:LengthSqr() then far = d end
+								p:AddAngleVelocity(clampLen(turnTo(p, h.ang) * k, PULL_TURN) - p:GetAngleVelocity())
+							end
+						end
+					end
+					-- a hand is too light to lift the body it is on: the further it is from where it is
+					-- pulled, the harder the rest goes the same way, as on a stretched spring
+					if pull and next(pull) ~= nil and S.IsRagdoll(ent) then
+						local dt, acc = engine.TickInterval(), clampLen(far * 60, 3000)
+						-- and while it is taut the weight of the body does not pull it down
+						acc = acc - physenv.GetGravity() * math.min(far:Length() / 12, 1)
+						for i = 0, ent:GetPhysicsObjectCount() - 1 do
+							local p = ent:GetPhysicsObjectNum(i)
+							if IsValid(p) and not pull[i] then
+								local v = p:GetVelocity()
+								p:Wake()
+								p:SetVelocity(v + acc * dt - v * math.min(far:Length() / 8, 1) * 8 * dt)
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+end, "record_pull")
+
+-- where the bodies of an object are (0 .. n-1); and back there, frozen
+local function bodiesOf(ent)
+	local out = {}
+	if S.IsRagdoll(ent) then
+		for i = 0, ent:GetPhysicsObjectCount() - 1 do
+			local p = ent:GetPhysicsObjectNum(i)
+			if IsValid(p) then out[i] = { p:GetPos(), p:GetAngles() } end
+		end
+	else
+		out[0] = { ent:GetPos(), ent:GetAngles() }
+	end
+	return out
+end
+function SA.PutBodies(ent, list)
+	if S.IsRagdoll(ent) then
+		for i, b in pairs(list) do SA.SetPhys(ent:GetPhysicsObjectNum(i), b[1], b[2]) end
+	elseif list[0] then
+		S.SetTransform(ent, list[0][1], list[0][2])
+	end
+end
+
 -- a projectile: fired by an actor, or flying within the radius of the take. The owner and the
 -- model are set after the entity is created, so it is looked at a tick later.
 COMP:Hook("OnEntityCreated", function(ent)
@@ -595,7 +695,9 @@ function SA.StartRecord(ply, opts)
 		movers = {}, nMover = 0, moversOn = not opts.noPlayer, ply = ply,
 		view = (opts.view and not opts.noPlayer) and {} or nil,
 		vehicles = not opts.noPlayer and opts.vehicles ~= false,
+		noPlayer = opts.noPlayer and true or nil, op = opts.noPlayer and tonumber(opts.op) or nil, bodies = {},
 	}
+	local let = {}
 	R[ply] = rec
 	-- the NPCs of the marks come to life with the recording
 	if SA.WakeTakeNPCs then SA.WakeTakeNPCs(ply) end
@@ -616,7 +718,14 @@ function SA.StartRecord(ply, opts)
 			and e:GetPhysicsObjectCount() > 0 and (opts.noPlayer or not a.tracks[e.SPeditor_UID]) then
 			nPhys = nPhys + 1
 			rec.subjects[e] = { kind = "phys", ent = e, samples = {}, weapons = {} }
-			e.SPeditor_PhysRec = true
+			e.SPeditor_PhysRec, e.GMFM_Pull = true, nil
+			rec.bodies[e.SPeditor_UID] = bodiesOf(e)
+			let[#let + 1] = e.SPeditor_UID
+			-- moved a moment ago: its collisions come back at once (S.KeepCollisionOff)
+			if e.SPeditor_Collision ~= nil then
+				e:SetCollisionGroup(e.SPeditor_Collision)
+				e.SPeditor_Collision, e.SPeditor_MoveSerial = nil, (e.SPeditor_MoveSerial or 0) + 1
+			end
 			for i = 0, e:GetPhysicsObjectCount() - 1 do
 				local p = e:GetPhysicsObjectNum(i)
 				if IsValid(p) then
@@ -641,7 +750,7 @@ function SA.StartRecord(ply, opts)
 		a.t0, a.f0 = CurTime(), rec.f0
 		SA.ApplyAll(ply, rec.f0, true)
 	end
-	notify(ply, { state = "started", f0 = rec.f0, t0 = rec.t0, fps = rec.fps, step = rec.step, view = rec.view and true or nil })
+	notify(ply, { state = "started", f0 = rec.f0, t0 = rec.t0, fps = rec.fps, step = rec.step, view = rec.view and true or nil, phys = let })
 end
 
 -- view samples from the client: whole frames inside the take, in order, a sane place and FOV
@@ -1102,6 +1211,7 @@ function SA.FinishTake(ply, rec)
 	local made = { actors = 0, keys = 0, sounds = 0, effects = 0, phys = 0 }
 	local lastFrame = rec.lastF or rec.f0
 	local uidOf = {}
+	local op, frames0 = nil, a.frames
 	-- the animation grows to hold the take (a key past its end would be put on the last frame)
 	if lastFrame + rec.step > a.frames then a.frames = math.min(lastFrame + rec.step, SA.MAX_FRAMES) end
 
@@ -1148,10 +1258,11 @@ function SA.FinishTake(ply, rec)
 			rec.subjects[key] = nil
 			local ent = sub.ent
 			if IsValid(ent) then
-				ent.SPeditor_PhysRec = nil
+				ent.SPeditor_PhysRec, ent.GMFM_Pull = nil, nil
 				ent.SPeditor_Guard = nil          -- the editor's guard takes the new place as the one to keep
 				S.Freeze(ent)
 				if #sub.samples > 0 then
+					if rec.op then op = SA.OpBefore(ply, rec.op, ent.SPeditor_UID) end
 					SA.ClearKeysIn(ply, ent, sub.samples[1].f, sub.samples[#sub.samples].f)
 					for _, smp in ipairs(sub.samples) do
 						pose(ent, smp)
@@ -1159,10 +1270,16 @@ function SA.FinishTake(ply, rec)
 						made.keys = made.keys + 1
 					end
 					made.phys = made.phys + 1
+					if op then SA.OpAfter(ply, op, ent.SPeditor_UID) end
 					pose(ent, sub.samples[1])
 				end
 			end
 		end
+	end
+
+	if op then
+		op.bodies = rec.bodies
+		op.frames = { before = frames0, after = a.frames }
 	end
 
 	deadPoses(rec, rec.subjects[ply])
@@ -1414,7 +1531,7 @@ function SA.FinishTake(ply, rec)
 	R[ply] = nil
 	SA.SendSummary(ply)
 	SA.ApplyAll(ply, rec.f0)
-	notify(ply, { state = "stopped", made = made, f0 = rec.f0 })
+	notify(ply, { state = "stopped", made = made, f0 = rec.f0, op = op and rec.op or nil })
 end
 
 ---------------------------------------------------------------------
@@ -1568,8 +1685,13 @@ COMP:Hook("SPeditor_PlayerState", function(ply, on)
 end, "record_prep")
 
 COMP:NetReceive("Rec", function(ply)
-	local action = net.ReadUInt(3)
-	if action == 6 then
+	local action = net.ReadUInt(4)
+	if action == 8 then
+		-- (fork) the gizmo let go
+		for _, sub in pairs(R[ply] and R[ply].subjects or {}) do
+			if sub.kind == "phys" and IsValid(sub.ent) then sub.ent.GMFM_Pull = nil end
+		end
+	elseif action == 6 then
 		SA.PrepareTake(ply, SPeditor.ReadTable())
 	elseif action == 4 then
 		local rec = R[ply]

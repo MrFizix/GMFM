@@ -351,7 +351,7 @@ function UI.OpenObjectProps(ent)
 					end,
 					getter = function() return IsValid(ent) and C.GetStretch(ent)[i] or nil end })
 		end
-		UI.Label(scroll, L("props_size_hint")):DockMargin(6, 3, 6, 0)
+		UI.Label(scroll, C.Keys.Doc(L("props_size_hint"))):DockMargin(6, 3, 6, 0)
 	end
 
 	-----------------------------------------------------------------

@@ -75,6 +75,26 @@ K.LIST = {
 K.ById = {}
 for _, a in ipairs(K.LIST) do K.ById[a.id] = a end
 
+-- (fork) Key layouts: what the defaults are. The user's request: as in Blender — G moves, R turns,
+-- S scales; the rig, which was on R, goes to Shift + R. Keys the user has set stay as they are.
+K.LAYOUTS = {
+	blender = {
+		gizmo_move = { key = KEY_G }, gizmo_rotate = { key = KEY_R }, gizmo_scale = { key = KEY_S },
+		rig = { key = KEY_R, shift = true },
+	},
+	gmfm = {},
+}
+local cvLayout = CreateClientConVar("gmfm_key_layout", "blender", true, false, "GM:FM: the default keys: blender (G move, R rotate, S scale) or gmfm (1, 2, 4)")
+function K.Layout() return K.LAYOUTS[cvLayout:GetString()] or K.LAYOUTS.gmfm end
+cvars.AddChangeCallback("gmfm_key_layout", function() hook.Run("SPeditor_KeysChanged") end, "gmfm_key_layout")
+for code, t in pairs({
+	en = { keys_layout = "Layout", keys_layout_blender = "As in Blender: G move, R rotate, S scale", keys_layout_gmfm = "GM:FM: 1 move, 2 rotate, 4 scale" },
+	ru = { keys_layout = "Раскладка", keys_layout_blender = "Как в Blender: G — двигать, R — вращать, S — масштаб", keys_layout_gmfm = "GM:FM: 1 — двигать, 2 — вращать, 4 — масштаб" },
+}) do
+	SPeditor.Lang[code] = SPeditor.Lang[code] or {}
+	for k, v in pairs(t) do SPeditor.Lang[code][k] = v end
+end
+
 local function copyBind(b)
 	if not b then return false end
 	return { key = b.key, ctrl = b.ctrl and true or false, shift = b.shift and true or false, alt = b.alt and true or false }
@@ -94,7 +114,7 @@ end
 
 function K.Default(id)
 	local a = K.Action(id)
-	return a and copyBind(a) or false
+	return a and copyBind(K.Layout()[id] or a) or false
 end
 
 ---------------------------------------------------------------------
@@ -186,6 +206,19 @@ function K.BindText(b)
 end
 
 function K.Text(id) return K.BindText(K.Get(id)) end
+
+-- (fork) The guides and hints name the gizmo's keys as 1, 2 and 4: put the real ones there
+function K.Doc(s)
+	if not isstring(s) then return s end
+	local t = { ["1"] = K.Text("gizmo_move"), ["2"] = K.Text("gizmo_rotate"), ["4"] = K.Text("gizmo_scale") }
+	for n, k in pairs(t) do if k == "" then t[n] = "—" end end
+	if t["1"] == "1" and t["2"] == "2" and t["4"] == "4" then return s end
+	s = string.gsub(s, "%(([124])%)", function(n) return "(" .. t[n] .. ")" end)
+	s = string.gsub(s, "（([124])）", function(n) return "（" .. t[n] .. "）" end)
+	if string.find(s, "^1 — .*4 — ") then s = string.gsub(s, "([124]) — ", function(n) return t[n] .. " — " end) end
+	for _, colon in ipairs({ ":", "：" }) do s = string.gsub(s, "1/2" .. colon, function() return t["1"] .. " / " .. t["2"] .. colon end) end
+	return s
+end
 
 ---------------------------------------------------------------------
 -- Polling

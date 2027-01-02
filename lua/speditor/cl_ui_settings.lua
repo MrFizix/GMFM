@@ -372,7 +372,7 @@ local function buildLook(page)
 	combo(page, L("uis_gizmo_width"), "gmfm_gizmo_width", pct({ 0.3, 0.5, 0.75, 1, 1.6, 2.5 }))
 	combo(page, L("view_rig_size"), "gmfm_rig_size", pct({ 0.2, 0.35, 0.6, 0.8, 1, 1.5, 2 }))
 	combo(page, L("uis_rig_width"), "gmfm_rig_width", pct({ 0.3, 0.5, 0.75, 1, 1.6, 2.5 }))
-	check(page, L("rig_rings"), "gmfm_rig_rings")
+	check(page, L("rig_rings"), "gmfm_rig_circles")
 
 	-- b0.2: the Secondary Viewport refresh and the game frame for particles
 	heading(page, L("uis_perf"))
@@ -810,6 +810,7 @@ local function buildKeys(page)
 	note:SetWrap(true)
 	note:SetAutoStretchVertical(true)
 	note:DockMargin(10, 8, 10, 4)
+	combo(page, L("keys_layout"), "gmfm_key_layout", { { "blender", L("keys_layout_blender") }, { "gmfm", L("keys_layout_gmfm") } })      -- (fork)
 
 	local function small(parent, icon, tip, fn)
 		local b = vgui.Create("DButton", parent)
@@ -833,6 +834,8 @@ local function buildKeys(page)
 		small(r, "icon16/cross.png", L("keys_clear"), function() K.Set(id, false) end)
 		local reset = small(r, "icon16/arrow_undo.png", L("keys_default") .. ": " .. K.BindText(K.Default(id)), function() K.Set(id, nil) end)
 		reset.Think = function(s)
+			local tip = L("keys_default") .. ": " .. K.BindText(K.Default(id))      -- (fork) the layout may change
+			if tip ~= s._tip then s._tip = tip s:SetTooltip(tip) end
 			local changed = not K.Same(K.Get(id), K.Default(id))
 			s:SetEnabled(changed)
 			s:SetAlpha(changed and 255 or 60)

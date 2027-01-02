@@ -161,12 +161,18 @@ local function axisParam(ro, rd, p0, ad)
 	return (b * e - d) / denom
 end
 
+-- (fork) the object is let go for a physics take just now (saeditor/cl_saeditor_record.lua)
+function C.InPhysicsTake(ent)
+	local r = C.PhysicsTakeUIDs and C.PhysicsTakeUIDs()
+	return r ~= nil and IsValid(ent) and r[ent:GetNW2Int("SPeditor_UID", 0)] == true
+end
+
 local function getTarget()
 	local ent = C.selected
 	if not IsValid(ent) then return nil end
 	-- (b0.2.6 round 7, as SFM) the Clip Editor only shows: things are moved in the Motion or
 	-- Graph editor (cl_saeditor_ui.lua C.ClipEditor)
-	if C.ClipEditor and C.ClipEditor() then return nil end
+	if C.ClipEditor and C.ClipEditor() and not C.InPhysicsTake(ent) then return nil end
 	if ent == C.camera.viewEnt or C.IsLocked(ent) then return nil end
 	if C.selBone < 0 or C.IsAux(ent) then
 		local p, a = C.GetEntityTransform(ent)
@@ -731,6 +737,13 @@ local function startDrag(tgt, hit)
 			d.lastA = math.deg(math.atan2(v:Dot(d.V), v:Dot(d.U)))
 		end
 	end
+	-- (fork) in a physics take the gizmo pulls the body it is on and the physics does the rest:
+	-- no IK, no planted feet
+	if hit.mode ~= "scale" and tgt.kind ~= "manip" and C.InPhysicsTake(tgt.ent) then
+		d.items, d.take = buildItems(tgt), true
+		C.gizmo.drag = d
+		return
+	end
 	local root, mid = nil, nil
 	-- the rig's knee / elbow: the bend turns toward where it is pulled, the hand / foot stays
 	if hit.mode == "move" and C.RigOn() and tgt.kind == "phys" then
@@ -778,7 +791,21 @@ local function startDrag(tgt, hit)
 	C.gizmo.drag = d
 end
 
+-- (fork) The places the gizmo asks for in a physics take. Sent while the button is held, moved or
+-- not: the server lets a body go when nothing comes for it any more.
+local function sendTake(d)
+	d.takeAt = RealTime()
+	for _, it in ipairs(d.items) do
+		if d.kind == "entity" then
+			if C.InPhysicsTake(it.ent) then C.SendTransform(it.ent, it.p1 or it.p0, it.a1 or it.a0) end
+		elseif it.physIdx == d.physIdx then
+			C.SendPhysBones(d.ent, { { physIdx = it.physIdx, p1 = it.p1 or it.p0, a1 = it.a1 or it.a0 } })
+		end
+	end
+end
+
 local function sendItems(d)
+	if d.take then return sendTake(d) end
 	if d.kind == "entity" then
 		for _, it in ipairs(d.items) do
 			if IsValid(it.ent) then C.SendTransform(it.ent, it.p1, it.a1) end
@@ -1017,6 +1044,11 @@ local function endDrag()
 	local d = C.gizmo.drag
 	C.gizmo.drag = nil
 	C.FlushQueue()
+	-- (fork) a pull in a physics take: the bodies fly on from here; undo takes back the whole take
+	if d and d.take then
+		if C.PhysicsTakeRelease then C.PhysicsTakeRelease() end
+		if not (d.ball and d.total == 0) then return end
+	end
 	-- a click inside the rotate rings without a drag is an ordinary click: it selects a bone
 	if d and d.ball and d.total == 0 then
 		pickClick()
@@ -1294,6 +1326,8 @@ SPeditor.Hook("Think", "SPeditor.GizmoInput", function()
 		end
 	elseif lmb and g.drag then
 		updateDrag()
+		local d = g.drag
+		if d and d.take and RealTime() - (d.takeAt or 0) > 0.05 then sendTake(d) end
 	elseif lmb and C.marquee then
 		C.marquee.x1, C.marquee.y1 = gui.MousePos()
 	elseif not lmb and lmbPrev and g.drag then

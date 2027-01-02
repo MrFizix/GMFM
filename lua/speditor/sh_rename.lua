@@ -53,7 +53,7 @@ SPeditor.CvarRenamed = {
 	gmfm_render_shutter = "saeditor_render_shutter", gmfm_render_side = "speditor_render_side",
 	gmfm_render_slowfx = "saeditor_render_slowfx", gmfm_render_ss = "speditor_render_ss",
 	gmfm_render_video = "saeditor_render_video", gmfm_render_w = "speditor_render_w",
-	gmfm_report = "speditor_report", gmfm_rig = "speditor_rig", gmfm_rig_rings = "speditor_rig_rings",
+	gmfm_report = "speditor_report", gmfm_rig = "speditor_rig",
 	gmfm_rig_size = "speditor_rig_size", gmfm_rig_width = "speditor_rig_width",
 	gmfm_selftest = "speditor_selftest", gmfm_shadow_dist = "speditor_shadow_dist",
 	gmfm_shadow_max = "speditor_shadow_max", gmfm_shadow_onlylights = "speditor_shadow_onlylights",

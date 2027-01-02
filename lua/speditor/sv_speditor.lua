@@ -2182,6 +2182,8 @@ S.Receive("Transform", function(ply)
 	local off = nil
 	if net.ReadBool() then off = { p = SPeditor.ReadVecF(), a = SPeditor.ReadAngF() } end
 	if not ent or not SPeditor.ValidVec(pos) or not SPeditor.ValidAng(ang) then return end
+	-- (fork) let go for a physics take: pulled there, not put there and frozen
+	if ent.SPeditor_PhysRec and S.PullBody then return S.PullBody(ent, 0, pos, ang) end
 	S.SetTransform(ent, pos, ang)
 	if off and ent.SPeditor_Attach and ent.SPeditor_Attach.drawn then
 		S.SetAttachOffset(ent, off.p, off.a)
@@ -2293,7 +2295,8 @@ S.Receive("PhysBone", function(ply)
 	local ent = S.ReadOwned(ply)
 	local count = net.ReadUInt(8)
 	if not S.IsRagdoll(ent) then return end
-	ent.SPeditor_Placed = true
+	local pull = ent.SPeditor_PhysRec and S.PullBody      -- (fork) in a physics take
+	if not pull then ent.SPeditor_Placed = true end
 	local max = ent:GetPhysicsObjectCount()
 	for _ = 1, count do
 		local idx = net.ReadUInt(8)
@@ -2301,7 +2304,9 @@ S.Receive("PhysBone", function(ply)
 		local ang = SPeditor.ReadAngF()
 		if idx < max and SPeditor.ValidVec(pos) and SPeditor.ValidAng(ang) then
 			local p = ent:GetPhysicsObjectNum(idx)
-			if IsValid(p) then
+			if pull then
+				pull(ent, idx, pos, ang)
+			elseif IsValid(p) then
 				p:EnableMotion(false)
 				p:SetPos(pos)
 				p:SetAngles(ang)

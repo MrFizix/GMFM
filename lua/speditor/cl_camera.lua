@@ -12,7 +12,12 @@ local cvWheel  = CreateClientConVar("gmfm_cam_wheel", "1", true, false)         
 local cvSmooth = CreateClientConVar("gmfm_cam_wheel_smooth", "0.85", true, false) -- 0 — abrupt, 1 — very smooth
 local cvFOV    = CreateClientConVar("gmfm_cam_fov", "75", true, false)
 
-C.CAM_DEFAULTS = { speed = 400, wheel = 1, smooth = 0.85, fov = 75 }
+local cvSens   = CreateClientConVar("gmfm_cam_sens", "1", true, false)           -- (fork) how fast the mouse turns the camera
+
+C.CAM_DEFAULTS = { speed = 400, wheel = 1, smooth = 0.85, fov = 75, sens = 1 }
+
+function C.GetCamSens() return math.Clamp(cvSens:GetFloat(), 0.05, 5) end
+function C.SetCamSens(v) cvSens:SetFloat(math.Clamp(tonumber(v) or 1, 0.05, 5)) end
 
 function C.GetFlySpeed() return math.Clamp(cvSpeed:GetFloat(), 16, 8000) end
 function C.SetFlySpeed(v) cvSpeed:SetFloat(math.Clamp(tonumber(v) or 400, 16, 8000)) end
@@ -160,12 +165,30 @@ SPeditor.Hook("InputMouseApply", "SPeditor.MouseLook", function(_, x, y)
 	return true
 end)
 
+-- (fork) The cursor is on the screen as long as one window takes the mouse: in flight every window
+-- lets it go, and gets it back after. Before, a list of windows was used that nothing filled: the
+-- cursor stayed, and the camera stopped turning when it came to the edge of the screen (user's bug).
+local mouseOff
 local function setUIMouse(state)
-	local UI = SPeditor.UI
-	if not UI or not UI.Frames then return end
-	for _, f in ipairs(UI.Frames) do
-		if IsValid(f) then f:SetMouseInputEnabled(state) end
+	if state then
+		for _, p in ipairs(mouseOff or {}) do if IsValid(p) then p:SetMouseInputEnabled(true) end end
+		mouseOff = nil
+		return
 	end
+	mouseOff = mouseOff or {}
+	local world = vgui.GetWorldPanel()
+	local function walk(parent)
+		for _, p in ipairs(parent:GetChildren()) do
+			if p:IsVisible() then
+				if (parent == world or p:IsPopup()) and p:IsMouseInputEnabled() then
+					mouseOff[#mouseOff + 1] = p
+					p:SetMouseInputEnabled(false)
+				end
+				walk(p)
+			end
+		end
+	end
+	walk(world)
 end
 
 local cvAutoAim = CreateClientConVar("gmfm_autoaim", "0", true, false, "Work camera: keep looking at the selected object (SFM's Auto Aim Work Camera)", 0, 1)
@@ -273,6 +296,7 @@ end
 SPeditor.Hook("Think", "SPeditor.CameraUpdate", function()
 	if not C.active then
 		C.camMode = nil
+		if mouseOff then setUIMouse(true) end      -- (fork) closed in flight
 		return
 	end
 	local cam = C.camera
@@ -337,7 +361,8 @@ SPeditor.Hook("Think", "SPeditor.CameraUpdate", function()
 		local cam = nav
 		local dx, dy = C.navDx or 0, C.navDy or 0
 		C.navDx, C.navDy = 0, 0
-		if dx == 0 and dy == 0 then
+		-- (fork) a hidden cursor is put back to the middle by the game: its place says nothing then
+		if dx == 0 and dy == 0 and vgui.CursorVisible() then
 			local mx, my = input.GetCursorPos()
 			dx, dy = mx - m.lx, my - m.ly
 			m.lx, m.ly = mx, my
@@ -345,7 +370,7 @@ SPeditor.Hook("Think", "SPeditor.CameraUpdate", function()
 		m.moved = m.moved + math.abs(dx) + math.abs(dy)
 		local _, _, fov = C.GetView()
 		local ta = cam.targetAngles
-		local sens = MOUSE_SENS * (fov / 75)
+		local sens = MOUSE_SENS * (fov / 75) * C.GetCamSens()
 		if m.name == "fly" or m.name == "orbit" then
 			ta.y = math.NormalizeAngle(ta.y - dx * sens)
 			ta.p = math.Clamp(ta.p + dy * sens, -89, 89)
